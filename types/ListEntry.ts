@@ -60,3 +60,11 @@ export type ListEntryAnswer =
   | { show: ListEntryShow; state: 'show' }
   | { state: 'unavailable' }
   | { state: 'retry' };
+
+/**
+ * The answer of `POST /api/podcasts/list-entries`: one answer for each pair,
+ * in the order of the pairs.
+ */
+export interface ListEntriesResponse {
+  entries: Array<ListEntryAnswer>;
+}
