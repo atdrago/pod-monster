@@ -12,12 +12,12 @@ interface UseListEntryPageOptions extends Pick<FeedList, 'pairs' | 'revision'> {
 }
 
 // KTD7. A block that scrolls past in less time asks nothing.
-const NEAR_VIEWPORT_DELAY_MS = 300;
+const NEAR_VIEWPORT_DELAY_MILLISECONDS = 300;
 
 // KTD9. A page with a `retry` entry asks again by itself after the first
 // answer and after the second answer. The owner does not want more load on
 // the index, so the list has no more timed tries.
-const TIMED_TRY_DELAYS_MS = [5000, 15_000];
+const TIMED_TRY_DELAYS_MILLISECONDS = [5_000, 15_000];
 
 const RETRY_ANSWER: ListEntryAnswer = { state: 'retry' };
 
@@ -54,7 +54,7 @@ export const useListEntryPage = ({
         if (entries.at(-1)?.isIntersecting) {
           nearViewportTimeout = setTimeout(() => {
             setHasStayedNearViewport(true);
-          }, NEAR_VIEWPORT_DELAY_MS);
+          }, NEAR_VIEWPORT_DELAY_MILLISECONDS);
         }
       },
       { rootMargin: '100% 0px' },
@@ -110,7 +110,7 @@ export const useListEntryPage = ({
       // as an answer with `retry` entries.
       const answerCount = state.dataUpdateCount + state.errorUpdateCount;
 
-      return TIMED_TRY_DELAYS_MS.at(answerCount - 1) ?? false;
+      return TIMED_TRY_DELAYS_MILLISECONDS.at(answerCount - 1) ?? false;
     },
     refetchOnMount: false,
     refetchOnReconnect: false,

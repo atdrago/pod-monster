@@ -8,6 +8,7 @@ import { Stack } from 'components/layouts/Stack';
 import { EpisodeRow } from 'components/molecules/EpisodeRow';
 import type { MediumKind } from 'utils/mediumKind';
 import { getRowsHeading } from 'utils/mediumWords';
+import { isTrackRow } from 'utils/playRow';
 
 interface EpisodeListProps {
   episodes: Array<Parameters<typeof EpisodeRow>[0]['episode']>;
@@ -50,7 +51,7 @@ export const EpisodeList = ({ episodes, mediumKind }: EpisodeListProps) => {
       {filteredEpisodes.map((episode) => (
         <EpisodeRow
           episode={episode}
-          isTrack={isAlbum}
+          isTrack={isTrackRow({ showMediumKind: mediumKind })}
           key={episode.identity}
         />
       ))}

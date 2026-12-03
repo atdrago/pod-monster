@@ -5,6 +5,14 @@
  */
 export type MediumKind = 'list' | 'music' | 'standard';
 
+// A new kind without a key here fails the type check, so `isMediumKind`
+// cannot miss it.
+const MEDIUM_KIND_KEYS: Record<MediumKind, true> = {
+  list: true,
+  music: true,
+  standard: true,
+};
+
 // The base media of the `podcast:medium` spec. A base medium with the suffix
 // `L` is a list of feeds or items of that medium. `mixed` is a list of any
 // media, and the rule also reads `mixedL` as a list.
@@ -45,6 +53,13 @@ export function toMediumKind(medium: unknown): MediumKind {
   }
 
   return 'standard';
+}
+
+/** Whether a value is a medium kind, with the exact case. */
+export function isMediumKind(value: unknown): value is MediumKind {
+  return (
+    typeof value === 'string' && Object.keys(MEDIUM_KIND_KEYS).includes(value)
+  );
 }
 
 /**

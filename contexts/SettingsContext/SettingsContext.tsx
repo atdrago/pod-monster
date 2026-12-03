@@ -15,7 +15,7 @@ import {
 
 import type { DBSchema, IDBPDatabase, StoreNames } from 'idb';
 
-import type { MediumKind } from 'utils/mediumKind';
+import { isMediumKind, type MediumKind } from 'utils/mediumKind';
 import { normalizeFeedUrl } from 'utils/normalizeFeedUrl';
 import type { EpisodeReference } from 'utils/paths';
 import type { PlaybackRate } from 'utils/playbackRates';
@@ -151,9 +151,6 @@ const isHydratedMediaPlayerSettings = (
   typeof value.feedUrl === 'string' &&
   'episodeIdentity' in value &&
   typeof value.episodeIdentity === 'string';
-
-const isMediumKind = (value: unknown): value is MediumKind =>
-  value === 'list' || value === 'music' || value === 'standard';
 
 /**
  * The guard does not check the medium kind. A newer build can save a kind

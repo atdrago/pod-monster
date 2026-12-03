@@ -1,4 +1,4 @@
-import { isMusicListMedium, toMediumKind } from './mediumKind';
+import { isMediumKind, isMusicListMedium, toMediumKind } from './mediumKind';
 
 describe('mediumKind', () => {
   describe('toMediumKind', () => {
@@ -60,5 +60,21 @@ describe('mediumKind', () => {
       expect(isMusicListMedium(undefined)).toBe(false);
       expect(isMusicListMedium(null)).toBe(false);
     });
+  });
+
+  describe('isMediumKind', () => {
+    it.each(['list', 'music', 'standard'])(
+      'should give true for the medium kind %s',
+      (mediumKind) => {
+        expect(isMediumKind(mediumKind)).toBe(true);
+      },
+    );
+
+    it.each(['Music', 'musicL', '', 'toString', undefined, null, 1])(
+      'should give false for %s',
+      (value) => {
+        expect(isMediumKind(value)).toBe(false);
+      },
+    );
   });
 });
