@@ -14,7 +14,7 @@ An episode share link can carry a start time. The path encodes the feed URL, so 
 
 A podcast feed whose URL carries a member token or credentials, so that anyone who has the URL can listen.
 
-The site and the app use one rule to decide that a feed URL is private. The rule reads only the URL, so it can miss a private feed, and every share link page gets the telemetry protection whether the rule fires or not. For a feed that the rule marks private, the site sends the URL to no third-party podcast index, reads the feed directly, and asks search engines not to index the page.
+The site and the app use one rule to decide that a feed URL is private. The rule reads only the URL, so it can miss a private feed, and every share link page gets the telemetry protection whether the rule fires or not. For a feed that the rule marks private, the site sends the URL to no third-party podcast index, reads the feed directly, and asks search engines not to index the page. For a Private feed that is a List feed, the site sends the guids of its entries to Podcast Index, and never the URL of the feed.
 
 ## Browser storage
 
@@ -35,6 +35,8 @@ The guard allows only `http` and `https` URLs with no credentials. It blocks a l
 ## Lists and music
 
 These terms come from the plan `docs/plans/2026-12-03-1306-feat-list-feeds-and-music-plan.md`, which specifies how the site shows and plays a list feed and an album. Each term has the same meaning in the Pod Monster app, where no difference is stated.
+
+The site has the pages of phase 1 of the plan. The Play order of an album and the Track controls come with phase 2. Play rows and the Play order of a list come with phase 3. Until then, each episode row of a list page and each song row of an album page opens the episode page.
 
 ### Medium kind
 

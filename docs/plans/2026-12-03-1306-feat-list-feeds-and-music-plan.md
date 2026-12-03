@@ -282,7 +282,7 @@ flowchart TB
 - KTD2. **feedsmith is the one parser of the entries.** Its `channel.podcast.remoteItems` holds only the direct children of `<channel>`, so R2 needs no code. Each raw item up to the limit of R3 gives one pair, so a repeat and a malformed item keep their positions. An item is malformed when its `feedGuid` is not a UUID after a trim and a change to lower case, or when its `itemGuid` is longer than 512 characters. A malformed item gives an empty pair.
 - KTD3. **A list feed takes the RSS path, and its pairs travel to the page.** When the Podcast Index answer gives the kind `list`, the loader makes no episode call and reads the RSS feed. The result of the show loader gets `list`: the pairs, and a revision that is the SHA-256 of the ordered pairs. The page gives both to its client component.
   - A Vercel function keeps no memory between requests. This path reads the list feed one time for each page view, as the site does now.
-  - The largest real list adds about 200 KB to the page payload before compression.
+  - The largest real list adds about 213 KB to the page payload before compression, and about 85 KB with gzip (U8).
   - The rejected option is a route that takes the feed URL and an offset. It reads the list feed again for each page of entries, or it needs a shared cache whose key can be a Private URL.
 
 **Entry lookup**
@@ -293,8 +293,8 @@ flowchart TB
   - The route never gets the URL of the list feed, so R21 holds with no check of the feed.
 - KTD5. **The lookup of one page is one feed call, and one episode call for each entry.**
   1. `POST podcasts/batch/byguid` with the different feed guids of the page gives the `url`, `title`, `author`, `image`, `medium`, `dead`, and `id` of each feed.
-  2. `GET episodes/byguid` with `guid` and `podcastguid` gives the episode of each entry that has an `itemGuid`. Step 1 and step 2 run at the same time.
-  3. If U1 shows that `podcastguid` does not work, step 2 uses the `feedid` of step 1 and runs after it.
+  2. `GET episodes/byguid` with `guid` and the `feedid` of the row of step 1 gives the episode of each entry that has an `itemGuid`. Step 2 runs after step 1, and only for an entry whose feed has one live row.
+  3. U1 changed step 2. `podcastguid` works, but it answers 400 for a feed that the index does not know, and the package cannot tell that 400 from bad keys. With `feedid`, the site sends no episode call for an entry that cannot resolve.
 
   | Condition, in this order                                                                                                                | State         |
   | --------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
@@ -307,8 +307,8 @@ flowchart TB
   | The index holds the episode                                                                                                             | `episode`     |
   - The feed of an entry is the one row of the feed answer with its guid and a `dead` of 0. The conditions on that row apply R6: without such a row, the index knows no usable feed for the guid.
   - The feed URL of the show of an entry is the `url` of that row after `normalizeFeedUrl`. It is the feed part of each link and of each saved position of the entry, so it agrees with the address of the show page. The site does not read the `feedUrl` attribute of an entry (R7).
-  - The episode must belong to that row. When the `feedId` of the episode answer is not the `id` of the row, the lookup asks again with the `feedid` of the row.
-  - An answer that means "the index does not know this guid" is not a failure. It gives `unavailable` and no event, also when its HTTP status is not OK. U1 records the exact answer.
+  - The episode must belong to that row. The call asks with the `feedid` of the row, so an answer whose `feedId` is not the `id` of the row gives `unavailable`.
+  - An answer that means "the index does not know this guid" is not a failure. It gives `unavailable` and no event, also when its HTTP status is not OK. For a feed guid, that answer is no row in the batch answer, or `status: "false"` with no `feeds` key. For an item guid, it is the status 200 with an `episode` that is not an object. `docs/research/podcast-index-list-entry-measure.md` records each answer (U1).
   - An episode with no playable file is still an `episode`.
 
 - KTD6. **The shared cache is `unstable_cache` of Next.js: one value for each pair and each UTC day, and only for a found episode.** The cached function throws for a miss and for a failure, so the cache holds neither. A miss asks again at the next view, so a new song shows when the index knows it. The feed call has no cache.
@@ -319,14 +319,18 @@ flowchart TB
   - A CDN cache on a GET route is the other option. It puts the guids in the address, and it holds one answer for each exact page of 25.
 - KTD7. **The limits of the lookup (R24).**
 
-  | Limit                                              | Value     | Result past the limit                           |
-  | -------------------------------------------------- | --------- | ----------------------------------------------- |
-  | Pairs for each call of the route                   | 25        | The route answers 400                           |
-  | Time for each call of the route                    | 8 seconds | Each entry with no answer is `retry`            |
-  | Index calls at one time, for one call of the route | 8         | An entry waits for a slot                       |
-  | Index calls at one time, for one server instance   | 16        | An entry waits for a slot, until the time limit |
-  | Page requests at one time, for one browser tab     | 2         | A page waits                                    |
-  | Time near the viewport before a page asks          | 300 ms    | A page that scrolls past asks nothing           |
+  | Limit                                              | Value                                                                                                        | Result past the limit                             |
+  | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
+  | Pairs for each call of the route                   | 25                                                                                                           | The route answers 400                             |
+  | Time for each call of the route                    | 8 seconds                                                                                                    | Each entry with no answer is `retry`              |
+  | Index calls at one time, for one call of the route | 8                                                                                                            | An entry waits for a slot                         |
+  | Index calls at one time, for one server instance   | 16                                                                                                           | An entry waits for a slot, until the time limit   |
+  | Page requests at one time, for one browser tab     | 2                                                                                                            | A page waits                                      |
+  | Time near the viewport before a page asks          | 300 ms                                                                                                       | A page that scrolls past asks nothing             |
+  | Index calls each second, for one server instance   | 5                                                                                                            | An entry waits for its turn, until the time limit |
+  | After an index answer with the status 429          | No entry call for the `retry-after` seconds: 60 seconds when the header is absent, and 3,600 seconds at most | Each entry that needs a call is `retry`           |
+
+  The owner added the last two rows on 2026-12-03, after U1. A burst of about 100 calls each second made Podcast Index block the IP address of the caller for one hour. The batch calls and the episode calls share the 5 calls each second.
 
   The show loader and the episode loader use none of these slots, so a list cannot hold the page of another visitor. The route has a `maxDuration` of 15 seconds.
 
@@ -343,11 +347,11 @@ flowchart TB
   - The query never becomes stale. Its `staleTime` is `Infinity`, and it does not ask again at mount, at reconnect, or at window focus, as the chapters query in `contexts/MediaContext.tsx` does now. Only the two timed tries and a tap on a retry row send a later request.
   - While a request of a page runs, each retry row of that page is disabled, and a press does nothing.
 - KTD10. **The list page is a branch of the show page, and one row component serves each episode row.** The page keeps its header and shows `ListEntryList` in the place of `EpisodeList`. The row comes out of `EpisodeList` with no change of its look. Each position has a row of one height, so a placeholder and its answer take the same space. A row off screen uses `content-visibility: auto`, so the browser can skip its layout in a list of 2,085 rows.
-- KTD11. **The loader gives an album up to 1,000 songs in Track order.** For a feed of the kind `music`, the index call asks for 1,000 episodes, which is the limit of the API document. The RSS path keeps each item up to 1,000, with no sort by date.
+- KTD11. **The loader gives an album up to 1,000 songs in Track order.** An album takes the RSS path, as a list feed does (KTD3). The RSS path keeps each item up to 1,000, the limit of `max` in the API document, with no sort by date.
   - One pure helper sorts by R17. The album page and the album order read that one order.
-  - The sort is stable, so the order of the source breaks a tie: the feed order on the RSS path, and the order of the index answer on the index path.
+  - The sort is stable, so the feed order breaks a tie.
   - An album page has no "Include trailers" control, because it shows each song (R17).
-  - The RSS parser reads the disc and the track number from the tags of R17 now. No source shows that the index copies `podcast:episode`. U1 checks the numbers of the index for a real album. If they are absent or wrong, an album takes the RSS path, as a list feed does (KTD3).
+  - The RSS parser reads the disc and the track number from the tags of R17 now. U1 found that the index gives no track numbers: each song of the real Wavlake album has `season: 0` and no `episode`. Thus the show loader and the episode loader read the RSS feed for a feed of the kind `music`.
 - KTD12. **One module holds the words of each medium kind.** The table under Words lists each string. A component asks the module for a string and holds no album word of its own.
 - KTD13. **The share preview keeps the Open Graph type `website`.** `createMetadata` writes that type for each page now, and R20 names only the title, the description, and the cover. Tests prove the three for a list feed and for an album.
 
@@ -1166,13 +1170,13 @@ Each test file sits next to its source file. A test of server code or of the pac
 
 Run each command from the project root, after each unit. Fix each failure before the next unit.
 
-| Check                 | Command                                                                               | Passes when                                                     |
-| --------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Format and lint fixes | `npm run format && npm run lint:fix`                                                  | The command ends with no error                                  |
-| Lint                  | `npm run lint`                                                                        | No error and no warning                                         |
-| Types                 | `npm run typecheck`                                                                   | `tsc -b` ends with no error. CI does not run this check         |
-| Tests                 | `npx vitest run`                                                                      | Each test of the browser project and of the node project passes |
-| The measure of U1     | `node --experimental-strip-types --env-file=.env.local scripts/measureListEntries.ts` | The script ends, and the document of U1 holds its results       |
+| Check                 | Command                                                         | Passes when                                                     |
+| --------------------- | --------------------------------------------------------------- | --------------------------------------------------------------- |
+| Format and lint fixes | `npm run format && npm run lint:fix`                            | The command ends with no error                                  |
+| Lint                  | `npm run lint`                                                  | No error and no warning                                         |
+| Types                 | `npm run typecheck`                                             | `tsc -b` ends with no error. CI does not run this check         |
+| Tests                 | `npx vitest run`                                                | Each test of the browser project and of the node project passes |
+| The measure of U1     | `node --experimental-strip-types scripts/measureListEntries.ts` | The script ends, and the document of U1 holds its results       |
 
 - Before the first test run, do `npx playwright install chromium`.
 - A change that keeps the look must pass the present reference images. Do not regenerate an image to make such a change pass.
