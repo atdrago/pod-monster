@@ -31,3 +31,41 @@ The data stays in that one browser. Its schema has one version number. A deploy 
 The server check that every fetch of a URL from a feed or from a visitor goes through, so that a visitor cannot make the server reach a loopback or private address.
 
 The guard allows only `http` and `https` URLs with no credentials. It blocks a loopback name by the name itself, and blocks a host when any address of that host is private or reserved. It checks each redirect the same way, connects only to the addresses that it checked, and limits the size and the time of each read. A DNS failure that can be temporary counts as a timeout, not as a block.
+
+## Lists and music
+
+These terms come from the plan `docs/plans/2026-12-03-1306-feat-list-feeds-and-music-plan.md`, which specifies how the site shows and plays a list feed and an album. Each term has the same meaning in the Pod Monster app, where no difference is stated.
+
+### Medium kind
+
+One of three values that the site derives from the `podcast:medium` text of a feed: `list`, `music`, or `standard`. A base medium with the suffix `L`, `mixed`, and `mixedL` give `list`. The text `music` gives `music`. Each other text, and no tag, give `standard`. The compare ignores case.
+
+### List feed
+
+A feed with the medium kind `list`, such as a `podcastL` or a `musicL` feed. Its channel holds `podcast:remoteItem` elements in the place of its own episodes. A publisher uses a list feed for a music playlist or for a curated run of episodes.
+
+### List entry
+
+One `podcast:remoteItem` child of the channel of a List feed. It names a show by its `feedGuid`, and an episode of that show by its `itemGuid`. An entry keeps its position in the list, also when it repeats an earlier entry.
+
+Podcast Index resolves an entry, and the site reads no feed that an entry names. Each entry has one of four states: `episode`, `show` for an entry with no `itemGuid`, `unavailable`, or `retry` when a failure or a limit stopped the lookup and a later lookup can succeed. The app reads the source feed of an entry, so the site and the app can show a different state for one entry.
+
+### Album
+
+A feed with the medium kind `music`. Each of its episodes is a song, which is also named a music episode. The site uses album words for an album, for example "Songs" in the place of "Episodes".
+
+### Track order
+
+The order of the songs of an Album: by disc (`podcast:season`), then by track number (`podcast:episode`, else `itunes:episode`). A song with no track number comes after the numbered songs of its disc, by publish date. A feed can list its songs out of track order, so the feed order is not the track order.
+
+### Play order
+
+The order in which the player plays the members of a List feed or the songs of an Album, one after the other. A list order holds a position in the list, not an episode, because one list can hold one episode at two positions. An album order follows the Track order. An advance is the start of the next member at the end of a member. When the next member does not start, the player gives up: it pauses with that member in the player, and one tap on Play continues the order.
+
+### Play row
+
+An episode row that plays its episode at a tap anywhere on the row. Each episode entry of a list page and each song row of an album page is a play row. Each other episode row opens the episode page.
+
+### Track controls
+
+The Next and Previous controls of the player, in the page and on the system media controls. They show only while a music episode is in the player, where they take the place of the skip back and the skip forward. Each other episode keeps the skip by seconds, also inside a list.
