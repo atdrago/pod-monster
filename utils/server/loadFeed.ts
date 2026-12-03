@@ -57,7 +57,7 @@ type LoadEpisodeResult = (LoadedFeed & { episode: PodcastEpisode }) | NotFound;
 type ParsedRssFeed = Extract<ReturnType<typeof parseRssFeed>, { kind: 'feed' }>;
 
 const NOT_FOUND: NotFound = { kind: 'not_found' };
-// The API document gives 1,000 as the limit of `max` (KTD11).
+// The limit of KTD11, the same as the limit of `max` in the API document.
 const ALBUM_SONG_LIMIT = 1000;
 const RSS_SHOW_EPISODE_LIMIT = 100;
 const TRANSIENT_FEED_STATUSES = new Set([408, 429]);
@@ -67,11 +67,12 @@ const TRANSIENT_FEED_STATUSES = new Set([408, 429]);
  * throws `FeedUnavailableError`. Any other miss gives the `not_found` result.
  *
  * A list feed takes the RSS path, because only the RSS feed holds its entries
- * (KTD3). When the loader reads the RSS feed, the medium of the RSS feed
- * decides the kind.
+ * (KTD3). An album also takes the RSS path, because Podcast Index gives no
+ * track numbers for its songs (U1). When the loader reads the RSS feed, the
+ * medium of the RSS feed decides the kind.
  *
- * An album gives up to 1,000 songs in Track order on both paths (KTD11). A
- * standard show gives its newest 100 episodes.
+ * An album gives up to 1,000 songs in Track order (KTD11). A standard show
+ * gives its newest 100 episodes.
  */
 export const loadShow = cache(
   async (feedUrlBase64: string): Promise<LoadShowResult> => {
@@ -91,7 +92,7 @@ export const loadShow = cache(
     if (
       config !== undefined &&
       podcastIndexFeed !== undefined &&
-      podcastIndexFeed.mediumKind !== 'list'
+      podcastIndexFeed.mediumKind === 'standard'
     ) {
       const episodes = await fetchPodcastIndexEpisodes(
         podcastIndexFeed,
@@ -156,6 +157,9 @@ export const loadShow = cache(
  * Loads an episode page from the `/feeds/<feed>/episodes/<episode>` segments.
  * The RSS fallback searches every episode of the feed, not only the 100
  * newest.
+ *
+ * A song of an album takes the RSS path. Podcast Index gives no track number
+ * for a song (U1), and the song page shows "Track 3" (R19).
  */
 export const loadEpisode = cache(
   async (
@@ -178,7 +182,11 @@ export const loadEpisode = cache(
         ? undefined
         : await fetchPodcastIndexFeed(feedUrl, config);
 
-    if (config !== undefined && podcastIndexFeed !== undefined) {
+    if (
+      config !== undefined &&
+      podcastIndexFeed !== undefined &&
+      podcastIndexFeed.mediumKind !== 'music'
+    ) {
       const episode = await fetchPodcastIndexEpisode(
         identity,
         podcastIndexFeed,
@@ -257,10 +265,9 @@ async function fetchPodcastIndexFeed(
 }
 
 /**
- * The newest 100 episodes, or up to 1,000 songs of an album in Track order.
- * Returns `undefined` when the list fails or is empty. An empty list can mean
- * that Podcast Index did not crawl the feed yet, so the RSS feed gives a
- * better page.
+ * The newest 100 episodes, or `undefined` when the list fails or is empty. An
+ * empty list can mean that Podcast Index did not crawl the feed yet, so the
+ * RSS feed gives a better page.
  */
 async function fetchPodcastIndexEpisodes(
   feed: PodcastFeed,
@@ -270,12 +277,10 @@ async function fetchPodcastIndexEpisodes(
     return undefined;
   }
 
-  const isAlbum = feed.mediumKind === 'music';
-
   try {
     const response = await episodesByFeedId(
       `${feed.podcastIndexId}`,
-      isAlbum ? { max: ALBUM_SONG_LIMIT } : {},
+      {},
       config,
     );
     const untypedResponse: unknown = response;
@@ -300,11 +305,7 @@ async function fetchPodcastIndexEpisodes(
       return [episode];
     });
 
-    if (episodes.length === 0) {
-      return undefined;
-    }
-
-    return isAlbum ? sortByTrackOrder(episodes) : episodes;
+    return episodes.length > 0 ? episodes : undefined;
   } catch (error) {
     logPodcastIndexFailure('episodes/byfeedid', error);
 
