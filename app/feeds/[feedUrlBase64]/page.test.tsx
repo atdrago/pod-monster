@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import { notFound, permanentRedirect } from 'next/navigation';
 
+import { ListEntryList } from 'components/organisms/ListEntryList';
+import type { FeedList } from 'types/ListEntry';
 import type { PodcastEpisode, PodcastFeed } from 'types/PodcastFeed';
 import { encodeBase64Url } from 'utils/base64Url';
 import { getPodcastPath } from 'utils/paths';
@@ -26,6 +28,11 @@ vi.mock('next/navigation', async (importOriginal) => ({
   }),
 }));
 vi.mock('utils/server/loadFeed', () => ({ loadShow: vi.fn() }));
+// The list loads its entries in the browser. This test checks only what the
+// page gives to it.
+vi.mock('components/organisms/ListEntryList', () => ({
+  ListEntryList: vi.fn(() => null),
+}));
 
 // The length of this URL is not a multiple of 3, so its standard base64 form
 // ends with padding.
@@ -100,6 +107,7 @@ function createProps(
 
 describe('feeds show page', () => {
   afterEach(() => {
+    vi.mocked(ListEntryList).mockClear();
     vi.mocked(loadShow).mockReset();
     vi.mocked(notFound).mockClear();
     vi.mocked(permanentRedirect).mockClear();
@@ -250,6 +258,69 @@ describe('feeds show page', () => {
       expect(
         screen.getByAltText('Album artwork for "Example Album"'),
       ).toBeInTheDocument();
+    });
+  });
+  describe('list', () => {
+    const LIST: FeedList = {
+      pairs: [
+        { feedGuid: 'feed-guid-1', itemGuid: 'item-guid-1' },
+        { feedGuid: 'feed-guid-2' },
+      ],
+      revision: 'revision-1',
+    };
+
+    async function renderListPage(feed: PodcastFeed) {
+      vi.mocked(loadShow).mockResolvedValue({
+        episodes: [],
+        feed,
+        isPrivate: false,
+        kind: 'found',
+        list: LIST,
+        source: 'rss',
+      });
+
+      return render(await Page(createProps(encodeBase64Url(FEED_URL))));
+    }
+
+    it('should show the entries of a list in the place of the episodes, under the header of a show page', async () => {
+      await renderListPage({
+        ...FEED,
+        image: COVER_IMAGE,
+        mediumKind: 'list',
+        title: 'Example List',
+      });
+
+      expect(
+        screen.getByAltText('List artwork for "Example List"'),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('heading', { name: 'Episodes' }),
+      ).not.toBeInTheDocument();
+      expect(ListEntryList).toHaveBeenCalledOnce();
+      expect(vi.mocked(ListEntryList).mock.calls[0][0]).toEqual({
+        isMusicList: false,
+        pairs: LIST.pairs,
+        revision: LIST.revision,
+      });
+    });
+
+    it('should tell the list of a musicL feed that it is a music list', async () => {
+      await renderListPage({
+        ...FEED,
+        image: COVER_IMAGE,
+        isMusicList: true,
+        mediumKind: 'list',
+        title: 'Example Playlist',
+      });
+
+      expect(
+        screen.getByAltText('Playlist artwork for "Example Playlist"'),
+      ).toBeInTheDocument();
+      expect(vi.mocked(ListEntryList).mock.calls[0][0]).toEqual({
+        isMusicList: true,
+        pairs: LIST.pairs,
+        revision: LIST.revision,
+      });
     });
   });
 });

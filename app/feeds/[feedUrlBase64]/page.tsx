@@ -13,6 +13,7 @@ import { Stack } from 'components/layouts/Stack';
 import { EpisodeList } from 'components/molecules/EpisodeList';
 import { Funding } from 'components/molecules/Funding';
 import { Header } from 'components/molecules/Header';
+import { ListEntryList } from 'components/organisms/ListEntryList';
 import { decodeFeedUrlSegment, encodeBase64Url } from 'utils/base64Url';
 import { createMetadata } from 'utils/createMetadata';
 import { getCoverAltText } from 'utils/mediumWords';
@@ -130,7 +131,7 @@ export default async function Page(props: PageProps) {
     notFound();
   }
 
-  const { episodes, feed } = result;
+  const { episodes, feed, list } = result;
   // The loader gives the songs of an album in Track order (R17).
   const sortedEpisodes =
     feed.isSerial && feed.mediumKind !== 'music'
@@ -203,10 +204,20 @@ export default async function Page(props: PageProps) {
           </Details>
         ) : null}
         <Funding funding={feed.funding} />
-        <EpisodeList
-          episodes={sortedEpisodes.map(toEpisodeListEpisode)}
-          mediumKind={feed.mediumKind}
-        />
+        {list === undefined ? (
+          <EpisodeList
+            episodes={sortedEpisodes.map(toEpisodeListEpisode)}
+            mediumKind={feed.mediumKind}
+          />
+        ) : (
+          // The pairs hold guids only. Thus, the client gets no feed URL of the
+          // list.
+          <ListEntryList
+            isMusicList={feed.isMusicList}
+            pairs={list.pairs}
+            revision={list.revision}
+          />
+        )}
       </Stack>
     </>
   );
