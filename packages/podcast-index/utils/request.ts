@@ -1,9 +1,13 @@
 const REQUEST_TIMEOUT_MILLISECONDS = 5_000;
+const TOO_MANY_REQUESTS_STATUS = 429;
+// The header can also hold an HTTP date. The error keeps only whole seconds.
+const RETRY_AFTER_SECONDS_PATTERN = /^\d+$/;
 
 /**
- * This error keeps only the endpoint path and the status. The query string can
- * hold a feed URL or a guid, and Next.js prints each property of an uncaught
- * error. Thus, the error keeps no URL, no response, no body text, and no cause.
+ * This error keeps only the endpoint path, the status, and the `retry-after`
+ * seconds of a 429 answer. The query string can hold a feed URL or a guid, and
+ * Next.js prints each property of an uncaught error. Thus, the error keeps no
+ * URL, no response, no body text, and no cause.
  */
 export class NetworkError extends Error {
   name = 'NetworkError';
@@ -11,6 +15,7 @@ export class NetworkError extends Error {
   constructor(
     public readonly endpointPath: string,
     public readonly status: number,
+    public readonly retryAfterSeconds?: number,
   ) {
     super(`(${status}) Unsuccessful response received from "${endpointPath}"`);
   }
@@ -36,10 +41,27 @@ export async function request<TResponse>(
     // An unread body keeps its connection until garbage collection.
     await response.body?.cancel();
 
-    throw new NetworkError(new URL(url).pathname, response.status);
+    throw new NetworkError(
+      new URL(url).pathname,
+      response.status,
+      toRetryAfterSeconds(response),
+    );
   }
 
   const data: TResponse = await response.json();
 
   return data;
+}
+
+function toRetryAfterSeconds({
+  headers,
+  status,
+}: Pick<Response, 'headers' | 'status'>): number | undefined {
+  const retryAfter = headers.get('retry-after')?.trim();
+
+  return status === TOO_MANY_REQUESTS_STATUS &&
+    retryAfter !== undefined &&
+    RETRY_AFTER_SECONDS_PATTERN.test(retryAfter)
+    ? Number(retryAfter)
+    : undefined;
 }
