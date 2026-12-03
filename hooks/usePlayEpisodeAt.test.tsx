@@ -149,6 +149,19 @@ describe('usePlayEpisodeAt', () => {
     expect(result.current.media.isPaused).toBe(false);
   });
 
+  it('should put the medium kind of the show of the episode in the player', async () => {
+    const { result } = await renderHydratedPlayEpisodeAt({
+      ...EPISODE,
+      feedMediumKind: 'music',
+    });
+
+    expect(result.current.media.mediumKind).toBe('standard');
+
+    await act(() => result.current.playEpisodeAt());
+
+    expect(result.current.media.mediumKind).toBe('music');
+  });
+
   it('should read the saved position at call time when hydration ends after mount', async () => {
     await seedSettings({ currentTime: 2412 });
 

@@ -31,6 +31,7 @@ import { useIsMobileDevice } from 'hooks/useIsMobileDevice';
 import SpinnerIcon from 'icons/spinner11.svg';
 import StopIcon from 'icons/stop.svg';
 import { bufferedTimeRangesToTuples } from 'utils/bufferedTimeRangesToTuples';
+import { getEpisodeWords } from 'utils/mediumWords';
 import { getEpisodePath } from 'utils/paths';
 import { playbackRates, type PlaybackRate } from 'utils/playbackRates';
 
@@ -113,6 +114,7 @@ export const MediaPlayer: FunctionComponent<MediaPlayerProps> = ({
     isMuted,
     isPaused,
     mediaPlayerCurrentTime,
+    mediumKind,
     pause,
     playPause,
     playbackRate,
@@ -140,6 +142,8 @@ export const MediaPlayer: FunctionComponent<MediaPlayerProps> = ({
   const pinnedVariant = isPinned ? 'pinned' : 'unpinned';
 
   const playerArtwork = currentChapter?.img || episodeImage || feedImage;
+  const { loadFailureText, pauseLabel, playLabel } =
+    getEpisodeWords(mediumKind);
 
   const isMobileDevice = useIsMobileDevice();
 
@@ -386,11 +390,7 @@ export const MediaPlayer: FunctionComponent<MediaPlayerProps> = ({
               src={src}
               srcType={srcType ?? undefined}
               startTime={currentTime}
-              title={
-                didError
-                  ? '⚠️ Failed to load episode. Press play to retry.'
-                  : (feedTitle ?? '')
-              }
+              title={didError ? `⚠️ ${loadFailureText}` : (feedTitle ?? '')}
               videoRef={videoRef}
             />
             <AnimatePresence>
@@ -452,7 +452,7 @@ export const MediaPlayer: FunctionComponent<MediaPlayerProps> = ({
                 </IconButton>
                 <IconButton
                   background="circle"
-                  label={isPaused ? 'Play podcast' : 'Pause podcast'}
+                  label={isPaused ? playLabel : pauseLabel}
                   onClick={playPause}
                   size={'medium'}
                 >

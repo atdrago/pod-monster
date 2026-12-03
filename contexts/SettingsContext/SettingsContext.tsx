@@ -15,6 +15,7 @@ import {
 
 import type { DBSchema, IDBPDatabase, StoreNames } from 'idb';
 
+import type { MediumKind } from 'utils/mediumKind';
 import { normalizeFeedUrl } from 'utils/normalizeFeedUrl';
 import type { EpisodeReference } from 'utils/paths';
 import type { PlaybackRate } from 'utils/playbackRates';
@@ -38,6 +39,11 @@ type MediaPlayerSettings = {
   isMuted: boolean;
   isPaused: boolean;
   isTranscriptVisibleAsSubtitle: boolean;
+  /**
+   * The medium kind of the show of the episode (KTD16). A record from an
+   * older build has none, and the player then uses `standard`.
+   */
+  mediumKind?: MediumKind;
   playbackRate: PlaybackRate;
   size: 1 | 2;
   src: string | null;
@@ -146,6 +152,26 @@ const isHydratedMediaPlayerSettings = (
   'episodeIdentity' in value &&
   typeof value.episodeIdentity === 'string';
 
+const isMediumKind = (value: unknown): value is MediumKind =>
+  value === 'list' || value === 'music' || value === 'standard';
+
+/**
+ * The guard does not check the medium kind. A newer build can save a kind
+ * that this build does not know, so the read drops that kind and keeps the
+ * rest of the record.
+ */
+const toHydratedMediaPlayerSettings = (
+  value: unknown,
+): HydratedMediaPlayerSettings | undefined => {
+  if (!isHydratedMediaPlayerSettings(value)) {
+    return undefined;
+  }
+
+  const { mediumKind, ...settings } = value;
+
+  return isMediumKind(mediumKind) ? { ...settings, mediumKind } : settings;
+};
+
 /**
  * True when the stored item has the same fields as the next item. A state
  * updater then returns the previous state, so React skips the render.
@@ -248,11 +274,9 @@ const readSettings = async (database: IDBPDatabase<PodMonsterDb>) => {
 
   return {
     episodeSettings,
-    hydratedMediaPlayerSettings: isHydratedMediaPlayerSettings(
+    hydratedMediaPlayerSettings: toHydratedMediaPlayerSettings(
       storedMediaPlayerSettings,
-    )
-      ? storedMediaPlayerSettings
-      : undefined,
+    ),
   };
 };
 

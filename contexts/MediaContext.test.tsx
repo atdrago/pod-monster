@@ -173,6 +173,71 @@ describe('MediaContext', () => {
       );
     });
 
+    it('should save the medium kind of the episode in the player, and restore it after a new render', async () => {
+      const firstRender = await renderHydratedContexts();
+
+      expect(firstRender.result.current.media.mediumKind).toBe('standard');
+
+      act(() => {
+        firstRender.result.current.media.setFeedUrl(FEED_URL);
+        firstRender.result.current.media.setEpisodeIdentity('song-1');
+        firstRender.result.current.media.setMediumKind('music');
+        firstRender.result.current.media.setSrc(
+          'https://example.com/song-1.mp3',
+        );
+      });
+      await waitForDebounce();
+      firstRender.unmount();
+
+      const { result } = await renderHydratedContexts();
+
+      expect(result.current.media.episodeIdentity).toBe('song-1');
+      expect(result.current.media.mediumKind).toBe('music');
+    });
+
+    it.each([
+      ['no medium kind', {}],
+      ['a medium kind that this build does not know', { mediumKind: 'video' }],
+    ])(
+      'should restore a saved player record with %s as standard',
+      async (_, mediumKindField) => {
+        const seeded = renderHook(() => useSettingsContext(), {
+          wrapper: SettingsProvider,
+        });
+
+        await waitFor(() =>
+          expect(seeded.result.current.isDoneHydratingFromIdb).toBe(true),
+        );
+        await act(() =>
+          seeded.result.current.setMediaPlayerSettings({
+            chaptersUrl: null,
+            episodeIdentity: 'episode-1',
+            episodeImage: null,
+            episodeImageDimensions: null,
+            episodeTitle: 'Episode 1',
+            feedImage: null,
+            feedTitle: 'Example Show',
+            feedUrl: FEED_URL,
+            isMuted: false,
+            isPaused: true,
+            isTranscriptVisibleAsSubtitle: true,
+            playbackRate: 1,
+            size: 1,
+            src: 'https://example.com/episode-1.mp3',
+            srcType: 'audio/mpeg',
+            volume: 1,
+            ...(mediumKindField as object),
+          }),
+        );
+        seeded.unmount();
+
+        const { result } = await renderHydratedContexts();
+
+        expect(result.current.media.episodeIdentity).toBe('episode-1');
+        expect(result.current.media.mediumKind).toBe('standard');
+      },
+    );
+
     it('should hydrate no episode from a version 5 database with a player record', async () => {
       await createDatabaseWithVersion5PlayerRecord(5);
 
@@ -299,6 +364,20 @@ describe('MediaContext', () => {
 
       expect(result.current.media.src).toBeNull();
       expect(result.current.media.duration).toBe(0);
+    });
+
+    it('should reset the medium kind with the rest of the player', async () => {
+      const { result } = await renderHydratedContexts();
+
+      act(() => {
+        result.current.media.setFeedUrl(FEED_URL);
+        result.current.media.setEpisodeIdentity('song-1');
+        result.current.media.setMediumKind('music');
+        result.current.media.setSrc('https://example.com/song-1.mp3');
+      });
+      act(() => result.current.media.resetMediaContext());
+
+      expect(result.current.media.mediumKind).toBe('standard');
     });
   });
 

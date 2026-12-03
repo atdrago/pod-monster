@@ -12,6 +12,8 @@ import { Stack } from 'components/layouts/Stack';
 import { EpisodeProgress } from 'components/molecules/EpisodeProgress';
 import ExplicitIcon from 'icons/explicit.svg';
 import type { PodcastEpisode } from 'types/PodcastFeed';
+import type { MediumKind } from 'utils/mediumKind';
+import { getRowsHeading } from 'utils/mediumWords';
 import { getEpisodePath } from 'utils/paths';
 
 interface EpisodeListProps {
@@ -29,14 +31,19 @@ interface EpisodeListProps {
       | 'title'
     >
   >;
+  /**
+   * The kind of the show. The rows of an album are track rows, with no date
+   * and no progress (R11), and an album shows each song (R17).
+   */
+  mediumKind: MediumKind;
 }
 
-export const EpisodeList = ({ episodes }: EpisodeListProps) => {
+export const EpisodeList = ({ episodes, mediumKind }: EpisodeListProps) => {
   const [shouldIncludeTrailers, setShouldIncludeTrailers] = useState(false);
 
-  const hasTrailers = episodes.some(
-    ({ episodeType }) => episodeType === 'trailer',
-  );
+  const isAlbum = mediumKind === 'music';
+  const hasTrailers =
+    !isAlbum && episodes.some(({ episodeType }) => episodeType === 'trailer');
 
   const filteredEpisodes =
     hasTrailers && !shouldIncludeTrailers
@@ -47,7 +54,7 @@ export const EpisodeList = ({ episodes }: EpisodeListProps) => {
     <Stack space="small">
       <Stack kind="flexRow">
         <Typography as="h4" className="font-bold" size="headingSmaller">
-          Episodes
+          {getRowsHeading({ mediumKind })}
         </Typography>
         {hasTrailers ? (
           <Checkbox
@@ -106,7 +113,7 @@ export const EpisodeList = ({ episodes }: EpisodeListProps) => {
                   {episode.title}
                 </Typography>
               </Stack>
-              <EpisodeProgress episode={episode} />
+              {isAlbum ? null : <EpisodeProgress episode={episode} />}
             </Stack>
           </Stack>
         );

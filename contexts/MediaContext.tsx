@@ -20,6 +20,7 @@ import { useStateWithDebounce } from 'hooks/useStateWithDebounce';
 import { fetchPodcastEpisodeChapters } from 'rest/fetchPodcastEpisodeChapters';
 import type { Chapter } from 'types';
 import { bufferedTimeRangesToTuples } from 'utils/bufferedTimeRangesToTuples';
+import type { MediumKind } from 'utils/mediumKind';
 import type { PlaybackRate } from 'utils/playbackRates';
 
 interface MediaContext {
@@ -44,6 +45,8 @@ interface MediaContext {
   isTranscriptVisibleAsSubtitle: boolean;
   mediaPlayerCurrentTime: number;
   mediaPlayerCurrentTimeDebounced: number;
+  /** The medium kind of the show of the episode in the player (KTD16). */
+  mediumKind: MediumKind;
   pause: () => void;
   playPause: () => Promise<void>;
   playbackRate: PlaybackRate;
@@ -68,6 +71,7 @@ interface MediaContext {
   setIsPaused: Dispatch<SetStateAction<boolean>>;
   setIsTranscriptVisibleAsSubtitle: Dispatch<SetStateAction<boolean>>;
   setMediaPlayerCurrentTime: Dispatch<SetStateAction<number>>;
+  setMediumKind: Dispatch<SetStateAction<MediumKind>>;
   setPlaybackRate: Dispatch<SetStateAction<PlaybackRate>>;
   setProgressEventBufferedTuples: Dispatch<
     SetStateAction<Array<[number, number]>>
@@ -105,6 +109,7 @@ const mediaContextDefaults: MediaContext = {
   isTranscriptVisibleAsSubtitle: true,
   mediaPlayerCurrentTime: 0,
   mediaPlayerCurrentTimeDebounced: 0,
+  mediumKind: 'standard',
   pause: () => {},
   playPause: async () => {},
   playbackRate: 1,
@@ -127,6 +132,7 @@ const mediaContextDefaults: MediaContext = {
   setIsPaused: (_) => {},
   setIsTranscriptVisibleAsSubtitle: (_) => {},
   setMediaPlayerCurrentTime: (_) => {},
+  setMediumKind: (_) => {},
   setPlaybackRate: (_) => {},
   setProgressEventBufferedTuples: (_) => {},
   setSize: (_) => {},
@@ -196,6 +202,9 @@ export const MediaProvider: FunctionComponent<PropsWithChildren<unknown>> = ({
   );
   const [isTranscriptVisibleAsSubtitle, setIsTranscriptVisibleAsSubtitle] =
     useState(mediaContextDefaults.isTranscriptVisibleAsSubtitle);
+  const [mediumKind, setMediumKind] = useState<MediumKind>(
+    mediaContextDefaults.mediumKind,
+  );
   const [playbackRate, setPlaybackRate] = useState<PlaybackRate>(1);
   const [src, setSrc] = useState<string | null>(mediaContextDefaults.src);
   const [srcType, setSrcType] = useState<string | null>(
@@ -253,6 +262,10 @@ export const MediaProvider: FunctionComponent<PropsWithChildren<unknown>> = ({
         hydratedMediaPlayerSettings.isTranscriptVisibleAsSubtitle,
       );
       setMediaPlayerCurrentTime(hydratedCurrentTime);
+      setMediumKind(
+        hydratedMediaPlayerSettings.mediumKind ??
+          mediaContextDefaults.mediumKind,
+      );
       setPlaybackRate(hydratedMediaPlayerSettings.playbackRate);
       setSize(hydratedMediaPlayerSettings.size);
       setSrc(hydratedMediaPlayerSettings.src);
@@ -305,6 +318,7 @@ export const MediaProvider: FunctionComponent<PropsWithChildren<unknown>> = ({
     setFeedUrl(mediaContextDefaults.feedUrl);
     setIsMuted(mediaContextDefaults.isMuted);
     setIsPaused(mediaContextDefaults.isPaused);
+    setMediumKind(mediaContextDefaults.mediumKind);
     setPlaybackRate(mediaContextDefaults.playbackRate);
     setSize(mediaContextDefaults.size);
     setSrc(mediaContextDefaults.src);
@@ -467,6 +481,7 @@ export const MediaProvider: FunctionComponent<PropsWithChildren<unknown>> = ({
       isMuted,
       isPaused,
       isTranscriptVisibleAsSubtitle,
+      mediumKind,
       playbackRate,
       size,
       src,
@@ -486,6 +501,7 @@ export const MediaProvider: FunctionComponent<PropsWithChildren<unknown>> = ({
     isMuted,
     isPaused,
     isTranscriptVisibleAsSubtitle,
+    mediumKind,
     playbackRate,
     setMediaPlayerSettings,
     size,
@@ -613,6 +629,7 @@ export const MediaProvider: FunctionComponent<PropsWithChildren<unknown>> = ({
         isTranscriptVisibleAsSubtitle,
         mediaPlayerCurrentTime,
         mediaPlayerCurrentTimeDebounced,
+        mediumKind,
         pause,
         playPause,
         playbackRate,
@@ -635,6 +652,7 @@ export const MediaProvider: FunctionComponent<PropsWithChildren<unknown>> = ({
         setIsPaused,
         setIsTranscriptVisibleAsSubtitle,
         setMediaPlayerCurrentTime,
+        setMediumKind,
         setPlaybackRate,
         setProgressEventBufferedTuples,
         setSize,

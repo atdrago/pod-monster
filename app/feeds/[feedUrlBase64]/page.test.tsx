@@ -1,6 +1,7 @@
+import { render, screen } from '@testing-library/react';
 import { notFound, permanentRedirect } from 'next/navigation';
 
-import type { PodcastFeed } from 'types/PodcastFeed';
+import type { PodcastEpisode, PodcastFeed } from 'types/PodcastFeed';
 import { encodeBase64Url } from 'utils/base64Url';
 import { getPodcastPath } from 'utils/paths';
 import { loadShow } from 'utils/server/loadFeed';
@@ -39,6 +40,50 @@ const FEED: PodcastFeed = {
   title: 'Example Show',
   url: FEED_URL,
 };
+
+const COVER_IMAGE = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>',
+)}`;
+
+const NEWER_DATE = Date.parse('2026-10-10T12:00:00.000Z') / 1000;
+const OLDER_DATE = Date.parse('2026-10-03T12:00:00.000Z') / 1000;
+
+function createEpisode({
+  datePublished,
+  feedMediumKind = 'standard',
+  title,
+}: Pick<PodcastEpisode, 'datePublished' | 'title'> &
+  Partial<Pick<PodcastEpisode, 'feedMediumKind'>>): PodcastEpisode {
+  return {
+    datePublished,
+    feedMediumKind,
+    feedTitle: FEED.title,
+    feedUrl: FEED_URL,
+    identity: title,
+    title,
+  };
+}
+
+async function renderShowPage(
+  feed: PodcastFeed,
+  episodes: Array<PodcastEpisode>,
+) {
+  vi.mocked(loadShow).mockResolvedValue({
+    episodes,
+    feed,
+    isPrivate: false,
+    kind: 'found',
+    source: 'rss',
+  });
+
+  return render(await Page(createProps(encodeBase64Url(FEED_URL))));
+}
+
+function getRowTitles() {
+  return screen
+    .getAllByRole('heading', { level: 3 })
+    .map(({ textContent }) => textContent?.trim());
+}
 
 function createProps(
   feedUrlBase64: string,
@@ -148,5 +193,63 @@ describe('feeds show page', () => {
 
     expect(metadata.robots).toBeUndefined();
     expect(metadata.openGraph?.url).toBe(getPodcastPath({ feedUrl: FEED_URL }));
+  });
+
+  describe('rows', () => {
+    it('should show the episodes of a serial show oldest first, under "Episodes"', async () => {
+      await renderShowPage({ ...FEED, image: COVER_IMAGE, isSerial: true }, [
+        createEpisode({ datePublished: NEWER_DATE, title: 'Newer episode' }),
+        createEpisode({ datePublished: OLDER_DATE, title: 'Older episode' }),
+      ]);
+
+      expect(getRowTitles()).toEqual(['Older episode', 'Newer episode']);
+      expect(screen.getByRole('heading', { name: 'Episodes' })).toBeVisible();
+      expect(
+        screen.getByAltText('Podcast artwork for "Example Show"'),
+      ).toBeInTheDocument();
+    });
+
+    it('should show the songs of a serial album in the order of the loader, under "Songs"', async () => {
+      await renderShowPage(
+        {
+          ...FEED,
+          image: COVER_IMAGE,
+          isSerial: true,
+          mediumKind: 'music',
+          title: 'Example Album',
+        },
+        [
+          createEpisode({
+            datePublished: NEWER_DATE,
+            feedMediumKind: 'music',
+            title: 'Track 1',
+          }),
+          createEpisode({
+            datePublished: OLDER_DATE,
+            feedMediumKind: 'music',
+            title: 'Track 2',
+          }),
+        ],
+      );
+
+      expect(getRowTitles()).toEqual(['Track 1', 'Track 2']);
+      expect(screen.getByRole('heading', { name: 'Songs' })).toBeVisible();
+    });
+
+    it('should give the cover of an album the album alt text', async () => {
+      await renderShowPage(
+        {
+          ...FEED,
+          image: COVER_IMAGE,
+          mediumKind: 'music',
+          title: 'Example Album',
+        },
+        [],
+      );
+
+      expect(
+        screen.getByAltText('Album artwork for "Example Album"'),
+      ).toBeInTheDocument();
+    });
   });
 });

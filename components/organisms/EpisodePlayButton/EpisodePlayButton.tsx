@@ -11,6 +11,7 @@ import ChapterLinkIcon from 'icons/arrow-up-right2.svg';
 import ExplicitIcon from 'icons/explicit.svg';
 import type { Chapter, ImageDimensions } from 'types';
 import type { PodcastEpisode } from 'types/PodcastFeed';
+import { getEpisodeWords } from 'utils/mediumWords';
 
 interface EpisodePlayButtonProps {
   currentChapter: Chapter | null;
@@ -21,6 +22,7 @@ interface EpisodePlayButtonProps {
     | 'enclosureUrl'
     | 'explicit'
     | 'feedImage'
+    | 'feedMediumKind'
     | 'feedTitle'
     | 'feedUrl'
     | 'identity'
@@ -64,6 +66,7 @@ export const EpisodePlayButton = ({
   });
 
   const { enclosureUrl } = episode;
+  const { pauseLabel, playLabel } = getEpisodeWords(episode.feedMediumKind);
   const isThisEpisodeInThePlayer =
     episodeIdentity === episode.identity && feedUrl === episode.feedUrl;
   const isThisEpisodePaused = isPaused || !isThisEpisodeInThePlayer;
@@ -98,7 +101,7 @@ export const EpisodePlayButton = ({
       space="xsmall"
     >
       <Stack
-        aria-label={isThisEpisodePaused ? 'Play podcast' : 'Pause podcast'}
+        aria-label={isThisEpisodePaused ? playLabel : pauseLabel}
         as="button"
         disabled={enclosureUrl === undefined || !isDoneHydratingFromIdb}
         kind="flexRow"

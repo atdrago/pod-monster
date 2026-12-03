@@ -15,6 +15,7 @@ import { Funding } from 'components/molecules/Funding';
 import { Header } from 'components/molecules/Header';
 import { decodeFeedUrlSegment, encodeBase64Url } from 'utils/base64Url';
 import { createMetadata } from 'utils/createMetadata';
+import { getCoverAltText } from 'utils/mediumWords';
 import { getPodcastPath, type SearchParams, toQueryString } from 'utils/paths';
 import { loadShow } from 'utils/server/loadFeed';
 
@@ -130,11 +131,14 @@ export default async function Page(props: PageProps) {
   }
 
   const { episodes, feed } = result;
-  const sortedEpisodes = feed.isSerial
-    ? episodes.toSorted(
-        (left, right) => (left.datePublished ?? 0) - (right.datePublished ?? 0),
-      )
-    : episodes;
+  // The loader gives the songs of an album in Track order (R17).
+  const sortedEpisodes =
+    feed.isSerial && feed.mediumKind !== 'music'
+      ? episodes.toSorted(
+          (left, right) =>
+            (left.datePublished ?? 0) - (right.datePublished ?? 0),
+        )
+      : episodes;
 
   return (
     <>
@@ -143,7 +147,7 @@ export default async function Page(props: PageProps) {
         <Stack as="article" space="small">
           <Stack kind="flexRow" space="small" align="center">
             <Artwork
-              alt={`Podcast artwork for "${feed.title}"`}
+              alt={getCoverAltText(feed)}
               height={128}
               shadow={true}
               src={feed.image}
@@ -199,7 +203,10 @@ export default async function Page(props: PageProps) {
           </Details>
         ) : null}
         <Funding funding={feed.funding} />
-        <EpisodeList episodes={sortedEpisodes.map(toEpisodeListEpisode)} />
+        <EpisodeList
+          episodes={sortedEpisodes.map(toEpisodeListEpisode)}
+          mediumKind={feed.mediumKind}
+        />
       </Stack>
     </>
   );

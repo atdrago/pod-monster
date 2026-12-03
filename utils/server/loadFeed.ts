@@ -9,6 +9,7 @@ import {
 } from '@atdrago/podcast-index';
 import type { FeedList } from 'types/ListEntry';
 import type { PodcastEpisode, PodcastFeed } from 'types/PodcastFeed';
+import { sortByTrackOrder } from 'utils/albumTrackOrder';
 import { decodeBase64UrlSegment, decodeFeedUrlSegment } from 'utils/base64Url';
 import { isPrivateFeedUrl } from 'utils/isPrivateFeedUrl';
 import { FeedUnavailableError } from 'utils/server/FeedUnavailableError';
@@ -56,6 +57,8 @@ type LoadEpisodeResult = (LoadedFeed & { episode: PodcastEpisode }) | NotFound;
 type ParsedRssFeed = Extract<ReturnType<typeof parseRssFeed>, { kind: 'feed' }>;
 
 const NOT_FOUND: NotFound = { kind: 'not_found' };
+// The API document gives 1,000 as the limit of `max` (KTD11).
+const ALBUM_SONG_LIMIT = 1000;
 const RSS_SHOW_EPISODE_LIMIT = 100;
 const TRANSIENT_FEED_STATUSES = new Set([408, 429]);
 
@@ -66,6 +69,9 @@ const TRANSIENT_FEED_STATUSES = new Set([408, 429]);
  * A list feed takes the RSS path, because only the RSS feed holds its entries
  * (KTD3). When the loader reads the RSS feed, the medium of the RSS feed
  * decides the kind.
+ *
+ * An album gives up to 1,000 songs in Track order on both paths (KTD11). A
+ * standard show gives its newest 100 episodes.
  */
 export const loadShow = cache(
   async (feedUrlBase64: string): Promise<LoadShowResult> => {
@@ -129,12 +135,15 @@ export const loadShow = cache(
     }
 
     return {
-      episodes: rssFeed.episodes
-        .toSorted(
-          (left, right) =>
-            (right.datePublished ?? 0) - (left.datePublished ?? 0),
-        )
-        .slice(0, RSS_SHOW_EPISODE_LIMIT),
+      episodes:
+        feed.mediumKind === 'music'
+          ? sortByTrackOrder(rssFeed.episodes).slice(0, ALBUM_SONG_LIMIT)
+          : rssFeed.episodes
+              .toSorted(
+                (left, right) =>
+                  (right.datePublished ?? 0) - (left.datePublished ?? 0),
+              )
+              .slice(0, RSS_SHOW_EPISODE_LIMIT),
       feed,
       isPrivate,
       kind: 'found',
@@ -248,9 +257,10 @@ async function fetchPodcastIndexFeed(
 }
 
 /**
- * The newest 100 episodes, or `undefined` when the list fails or is empty. An
- * empty list can mean that Podcast Index did not crawl the feed yet, so the
- * RSS feed gives a better page.
+ * The newest 100 episodes, or up to 1,000 songs of an album in Track order.
+ * Returns `undefined` when the list fails or is empty. An empty list can mean
+ * that Podcast Index did not crawl the feed yet, so the RSS feed gives a
+ * better page.
  */
 async function fetchPodcastIndexEpisodes(
   feed: PodcastFeed,
@@ -260,10 +270,12 @@ async function fetchPodcastIndexEpisodes(
     return undefined;
   }
 
+  const isAlbum = feed.mediumKind === 'music';
+
   try {
     const response = await episodesByFeedId(
       `${feed.podcastIndexId}`,
-      {},
+      isAlbum ? { max: ALBUM_SONG_LIMIT } : {},
       config,
     );
     const untypedResponse: unknown = response;
@@ -288,7 +300,11 @@ async function fetchPodcastIndexEpisodes(
       return [episode];
     });
 
-    return episodes.length > 0 ? episodes : undefined;
+    if (episodes.length === 0) {
+      return undefined;
+    }
+
+    return isAlbum ? sortByTrackOrder(episodes) : episodes;
   } catch (error) {
     logPodcastIndexFailure('episodes/byfeedid', error);
 

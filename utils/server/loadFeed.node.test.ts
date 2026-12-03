@@ -66,18 +66,28 @@ type PodcastIndexAnswer = (requestUrl: URL) => Promise<Response>;
 
 interface RssItem {
   datePublished?: Date;
+  episodeNumber?: number;
   guid: string;
+  seasonNumber?: number;
   title?: string;
 }
 
 function createRssFeed(items: Array<RssItem>, channelXml = '') {
   const itemsXml = items
     .map(
-      ({ datePublished, guid, title = `Episode ${guid}` }) => `<item>
+      ({
+        datePublished,
+        episodeNumber,
+        guid,
+        seasonNumber,
+        title = `Episode ${guid}`,
+      }) => `<item>
         <title>${title}</title>
         <guid isPermaLink="false">${guid}</guid>
         <enclosure url="https://example.com/${encodeURIComponent(guid)}.mp3" length="1" type="audio/mpeg"/>
         ${datePublished === undefined ? '' : `<pubDate>${datePublished.toUTCString()}</pubDate>`}
+        ${seasonNumber === undefined ? '' : `<podcast:season>${seasonNumber}</podcast:season>`}
+        ${episodeNumber === undefined ? '' : `<podcast:episode>${episodeNumber}</podcast:episode>`}
       </item>`,
     )
     .join('\n');
@@ -500,6 +510,142 @@ describe('loadFeed', () => {
         source: 'rss',
       });
       expect(result).not.toHaveProperty('list');
+    });
+  });
+
+  describe('albums', () => {
+    const MUSIC_MEDIUM_XML = '<podcast:medium>music</podcast:medium>';
+    // The track numbers of the real Wavlake album, in document order (AE3).
+    const REAL_ALBUM_TRACK_NUMBERS = [3, 5, 6, 7, 11, 12, 2, 4, 8, 9, 10, 1];
+    const FIRST_DATE = Date.UTC(2020, 0, 1);
+    const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
+
+    function getEpisodesRequestUrl(
+      fetchSpy: ReturnType<typeof stubPodcastIndex>,
+    ) {
+      const episodesCall = fetchSpy.mock.calls.find(([input]) =>
+        String(input).includes('episodes/byfeedid'),
+      );
+
+      return new URL(String(episodesCall?.[0]));
+    }
+
+    function getIdentities(result: Awaited<ReturnType<typeof loadShow>>) {
+      return result.kind === 'found'
+        ? result.episodes.map(({ identity }) => identity)
+        : [];
+    }
+
+    it('should ask Podcast Index for 1,000 episodes of an album, and give the songs in Track order', async () => {
+      const fetchSpy = stubPodcastIndex({
+        episodesByFeedId: async () =>
+          Response.json({
+            count: REAL_ALBUM_TRACK_NUMBERS.length,
+            items: REAL_ALBUM_TRACK_NUMBERS.map((trackNumber) => ({
+              ...createPodcastIndexEpisodeJson(`track-${trackNumber}`),
+              episode: trackNumber,
+              season: 1,
+            })),
+            status: 'true',
+          }),
+        podcastsByFeedUrl: createPodcastIndexFeedAnswer('music'),
+      });
+
+      const result = await loadShow(encodeBase64Url(FEED_URL));
+
+      expect(getEpisodesRequestUrl(fetchSpy).searchParams.get('max')).toBe(
+        '1000',
+      );
+      expect(result).toMatchObject({
+        feed: { mediumKind: 'music' },
+        source: 'podcastIndex',
+      });
+      expect(getIdentities(result)).toEqual(
+        Array.from({ length: 12 }, (_, i) => `track-${i + 1}`),
+      );
+    });
+
+    it('should ask Podcast Index for 100 episodes of a standard show, and keep the order of the answer', async () => {
+      const fetchSpy = stubPodcastIndex({
+        episodesByFeedId: async () =>
+          Response.json({
+            count: 2,
+            items: [
+              { ...createPodcastIndexEpisodeJson('episode-2'), episode: 2 },
+              { ...createPodcastIndexEpisodeJson('episode-1'), episode: 1 },
+            ],
+            status: 'true',
+          }),
+        podcastsByFeedUrl: createPodcastIndexFeedAnswer('podcast'),
+      });
+
+      const result = await loadShow(encodeBase64Url(FEED_URL));
+
+      expect(getEpisodesRequestUrl(fetchSpy).searchParams.get('max')).toBe(
+        '100',
+      );
+      expect(getIdentities(result)).toEqual(['episode-2', 'episode-1']);
+    });
+
+    it('should give the songs of the real album from the RSS feed in the order 1 to 12 (AE3)', async () => {
+      stubPodcastIndex({ podcastsByFeedUrl: PODCAST_INDEX_FEED_MISS });
+      stubRssFeed(
+        REAL_ALBUM_TRACK_NUMBERS.map((trackNumber) => ({
+          datePublished: new Date(FIRST_DATE),
+          episodeNumber: trackNumber,
+          guid: `track-${trackNumber}`,
+          seasonNumber: 1,
+        })),
+        MUSIC_MEDIUM_XML,
+      );
+
+      const result = await loadShow(encodeBase64Url(FEED_URL));
+
+      expect(result).toMatchObject({
+        feed: { mediumKind: 'music' },
+        source: 'rss',
+      });
+      expect(getIdentities(result)).toEqual(
+        Array.from({ length: 12 }, (_, i) => `track-${i + 1}`),
+      );
+    });
+
+    it('should give each of the 150 songs of an RSS album in Track order, with no sort by date', async () => {
+      stubPodcastIndex({ podcastsByFeedUrl: PODCAST_INDEX_FEED_MISS });
+      // Track 150 is the oldest song, and track 1 is the newest.
+      stubRssFeed(
+        Array.from({ length: 150 }, (_, i) => ({
+          datePublished: new Date(FIRST_DATE + i * DAY_IN_MILLISECONDS),
+          episodeNumber: 150 - i,
+          guid: `track-${150 - i}`,
+        })),
+        MUSIC_MEDIUM_XML,
+      );
+
+      const result = await loadShow(encodeBase64Url(FEED_URL));
+
+      expect(getIdentities(result)).toEqual(
+        Array.from({ length: 150 }, (_, i) => `track-${i + 1}`),
+      );
+    });
+
+    it('should keep the first 1,000 songs of an RSS album in Track order', async () => {
+      stubPodcastIndex({ podcastsByFeedUrl: PODCAST_INDEX_FEED_MISS });
+      stubRssFeed(
+        Array.from({ length: 1005 }, (_, i) => ({
+          episodeNumber: 1005 - i,
+          guid: `track-${1005 - i}`,
+        })),
+        MUSIC_MEDIUM_XML,
+      );
+
+      const identities = getIdentities(
+        await loadShow(encodeBase64Url(FEED_URL)),
+      );
+
+      expect(identities).toHaveLength(1000);
+      expect(identities[0]).toBe('track-1');
+      expect(identities[999]).toBe('track-1000');
     });
   });
 

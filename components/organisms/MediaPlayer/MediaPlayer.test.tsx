@@ -248,6 +248,59 @@ describe('MediaPlayer', () => {
     ).toHaveAttribute('href', playerEpisodePath);
   });
 
+  describe('medium words', () => {
+    it('should read "Play podcast" for an episode of a standard show', async () => {
+      await renderMediaPlayerWithEpisode('/');
+
+      expect(await screen.findByLabelText('Play podcast')).toBeInTheDocument();
+    });
+
+    it('should read "Play song" for a song', async () => {
+      const { result } = await renderMediaPlayerWithEpisode('/');
+
+      act(() => result.current.media.setMediumKind('music'));
+
+      expect(await screen.findByLabelText('Play song')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Play podcast')).not.toBeInTheDocument();
+    });
+
+    it('should read "Play song" for a song that a new render restores', async () => {
+      const firstRender = await renderMediaPlayerWithEpisode('/');
+
+      act(() => firstRender.result.current.media.setMediumKind('music'));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+      firstRender.unmount();
+
+      const { result } = renderHook(() => useSettingsContext(), {
+        wrapper: Providers,
+      });
+
+      await waitFor(() =>
+        expect(result.current.isDoneHydratingFromIdb).toBe(true),
+      );
+
+      expect(await screen.findByLabelText('Play song')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['standard', '⚠️ Failed to load episode. Press play to retry.'],
+      ['music', '⚠️ Failed to load song. Press play to retry.'],
+    ] as const)(
+      'should show the load failure of the medium kind %s',
+      async (mediumKind, loadFailureText) => {
+        const { result } = await renderMediaPlayerWithEpisode('/');
+
+        act(() => {
+          result.current.media.setFeedTitle(FEED_TITLE);
+          result.current.media.setMediumKind(mediumKind);
+          result.current.media.setDidError(true);
+        });
+
+        expect(await screen.findByText(loadFailureText)).toBeInTheDocument();
+      },
+    );
+  });
+
   describe('styles', () => {
     it('should blur the background of the container', async () => {
       await renderMediaPlayerFrame({ size: 1 });

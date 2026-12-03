@@ -10,6 +10,7 @@ interface UsePlayEpisodeAtOptions {
     | 'enclosureType'
     | 'enclosureUrl'
     | 'feedImage'
+    | 'feedMediumKind'
     | 'feedTitle'
     | 'feedUrl'
     | 'identity'
@@ -58,6 +59,7 @@ export const usePlayEpisodeAt = ({
     setFeedUrl,
     setIsPaused,
     setMediaPlayerCurrentTime,
+    setMediumKind,
     setSize,
     setSrc,
     setSrcType,
@@ -100,6 +102,7 @@ export const usePlayEpisodeAt = ({
       setFeedImage(episode.feedImage ?? null);
       setFeedTitle(episode.feedTitle);
       setFeedUrl(episode.feedUrl);
+      setMediumKind(episode.feedMediumKind);
       setSrc(enclosureUrl);
       setSrcType(episode.enclosureType ?? null);
       setSize(isVideo ? 2 : 1);

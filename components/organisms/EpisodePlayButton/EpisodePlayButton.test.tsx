@@ -205,6 +205,18 @@ describe('EpisodePlayButton', () => {
     expect(onPlay).toHaveBeenCalledOnce();
   });
 
+  it('should read "Play song" and "Pause song" for an episode of an album', async () => {
+    await renderEpisodePlayButton({ ...EPISODE, feedMediumKind: 'music' });
+
+    expect(screen.queryByLabelText('Play podcast')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Play song'));
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Pause song')).toBeVisible(),
+    );
+  });
+
   it('should show the explicit icon only for an explicit episode', async () => {
     const { unmount } = await renderEpisodePlayButton({
       ...EPISODE,

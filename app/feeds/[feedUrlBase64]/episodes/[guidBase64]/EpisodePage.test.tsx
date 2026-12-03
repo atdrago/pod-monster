@@ -412,6 +412,53 @@ describe('EpisodePage', () => {
     });
   });
 
+  describe('medium words', () => {
+    const ARTWORK = `data:image/svg+xml,${encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>',
+    )}`;
+
+    it('should show the season and the episode of a standard episode', () => {
+      renderEpisodePage({ ...EPISODE, episodeNumber: 3, seasonNumber: 2 });
+
+      expect(
+        screen.getByRole('heading', { name: 'Season 2, Episode 3' }),
+      ).toBeVisible();
+    });
+
+    it('should show "Track 3" and no "Season" on the page of a song', () => {
+      renderEpisodePage({
+        ...EPISODE,
+        episodeNumber: 3,
+        feedMediumKind: 'music',
+        seasonNumber: 2,
+      });
+
+      expect(screen.getByRole('heading', { name: 'Track 3' })).toBeVisible();
+      expect(screen.queryByText(/Season/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Episode 3/)).not.toBeInTheDocument();
+    });
+
+    it('should give the artwork of a standard episode the podcast alt text', () => {
+      renderEpisodePage({ ...EPISODE, feedImage: ARTWORK });
+
+      expect(
+        screen.getByAltText('Podcast episode or chapter artwork'),
+      ).toBeInTheDocument();
+    });
+
+    it('should give the artwork of a song the song alt text', () => {
+      renderEpisodePage({
+        ...EPISODE,
+        feedImage: ARTWORK,
+        feedMediumKind: 'music',
+      });
+
+      expect(
+        screen.getByAltText('Song or chapter artwork'),
+      ).toBeInTheDocument();
+    });
+  });
+
   describe('start time prompt', () => {
     let originalHistoryState: unknown;
     let originalUrl: string;

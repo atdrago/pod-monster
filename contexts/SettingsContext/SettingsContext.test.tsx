@@ -627,6 +627,51 @@ describe('SettingsContext', () => {
       );
     });
 
+    it('should hydrate the medium kind of a stored player state', async () => {
+      const firstRender = await renderHydratedSettingsContext();
+
+      await act(() =>
+        firstRender.result.current.setMediaPlayerSettings({
+          ...MEDIA_PLAYER_SETTINGS,
+          mediumKind: 'music',
+        }),
+      );
+      firstRender.unmount();
+
+      const { result } = await renderHydratedSettingsContext();
+
+      expect(result.current.hydratedMediaPlayerSettings).toEqual({
+        ...MEDIA_PLAYER_SETTINGS,
+        mediumKind: 'music',
+      });
+    });
+
+    it('should drop a medium kind that this build does not know, and keep the rest of the player state', async () => {
+      const database = await openDB(DATABASE_NAME, 7, {
+        upgrade(upgradeDatabase) {
+          UPGRADED_STORE_NAMES.forEach((storeName) => {
+            upgradeDatabase.createObjectStore(storeName);
+          });
+        },
+      });
+
+      await database.put(
+        'mediaPlayerSettings',
+        { ...MEDIA_PLAYER_SETTINGS, mediumKind: 'video' },
+        'mediaPlayerSettings',
+      );
+      database.close();
+
+      const { result } = await renderHydratedSettingsContext();
+
+      expect(result.current.hydratedMediaPlayerSettings).toEqual(
+        MEDIA_PLAYER_SETTINGS,
+      );
+      expect(result.current.hydratedMediaPlayerSettings).not.toHaveProperty(
+        'mediumKind',
+      );
+    });
+
     it('should drop a stored player state with numeric ids', async () => {
       const database = await openDB(DATABASE_NAME, 6, {
         upgrade(upgradeDatabase) {
