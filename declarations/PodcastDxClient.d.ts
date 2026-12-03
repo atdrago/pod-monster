@@ -14,4 +14,11 @@ export declare module 'podcastdx-client/src/types' {
       url: string;
     }> | null;
   }
+
+  // The API document gives these fields in each feed answer, and in each row
+  // of `podcasts/batch/byguid`. A value can be absent or `null`.
+  export interface PIApiPodcast {
+    medium?: string | null;
+    podcastGuid?: string | null;
+  }
 }

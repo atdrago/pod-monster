@@ -15,6 +15,7 @@ type PodcastIndexEndpoint =
   | 'episodes/byfeedid'
   | 'episodes/byguid'
   | 'episodes/byid'
+  | 'podcasts/batch/byguid'
   | 'podcasts/byfeedid'
   | 'podcasts/byfeedurl';
 
