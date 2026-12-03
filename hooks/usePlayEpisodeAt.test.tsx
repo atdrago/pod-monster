@@ -19,6 +19,7 @@ const EPISODE: PodcastEpisode = {
   enclosureType: 'audio/mpeg',
   enclosureUrl: 'https://example.com/episode-1.mp3',
   feedImage: 'https://example.com/feed.jpg',
+  feedMediumKind: 'standard',
   feedTitle: 'Example Show',
   feedUrl: 'https://example.com/feed.xml',
   identity: 'episode-1',

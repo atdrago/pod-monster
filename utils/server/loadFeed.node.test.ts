@@ -3,6 +3,7 @@ import { cache } from 'react';
 
 import { encodeBase64Url } from 'utils/base64Url';
 import { FeedUnavailableError } from 'utils/server/FeedUnavailableError';
+import { computeListRevision } from 'utils/server/listEntries';
 import { safeFetchFeed } from 'utils/server/safeFetchFeed';
 
 import { loadEpisode, loadShow } from './loadFeed';
@@ -43,6 +44,18 @@ vi.mock('utils/server/safeFetchFeed', () => ({ safeFetchFeed: vi.fn() }));
 const FEED_URL = 'https://example.com/feed.xml';
 const PODCAST_INDEX_FEED_ID = 920666;
 const PATREON_FEED_URL = 'https://www.patreon.com/rss/x?auth=abc';
+const FEED_GUID_A = '917393e3-1b1e-5cef-ace4-edaa54e1f810';
+const FEED_GUID_B = 'c3b51d93-52b8-5a1c-a9b4-03c3b5e2f6b0';
+const LIST_CHANNEL_XML = `
+  <podcast:remoteItem feedGuid="${FEED_GUID_A}" itemGuid="song-1"/>
+  <podcast:remoteItem feedGuid="${FEED_GUID_B}"/>
+  <podcast:remoteItem feedGuid="not-a-uuid" itemGuid="song-2"/>
+`;
+const LIST_PAIRS = [
+  { feedGuid: FEED_GUID_A, itemGuid: 'song-1' },
+  { feedGuid: FEED_GUID_B },
+  {},
+];
 
 type PodcastIndexCall =
   | 'episodeByGuid'
@@ -57,7 +70,7 @@ interface RssItem {
   title?: string;
 }
 
-function createRssFeed(items: Array<RssItem>) {
+function createRssFeed(items: Array<RssItem>, channelXml = '') {
   const itemsXml = items
     .map(
       ({ datePublished, guid, title = `Episode ${guid}` }) => `<item>
@@ -70,24 +83,37 @@ function createRssFeed(items: Array<RssItem>) {
     .join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+<rss version="2.0"
+  xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"
+  xmlns:podcast="https://podcastindex.org/namespace/1.0">
   <channel>
     <title>RSS Show</title>
     <link>https://example.com/show</link>
     <description>RSS description</description>
+    <itunes:author>RSS Author</itunes:author>
+    ${channelXml}
     ${itemsXml}
   </channel>
 </rss>`;
 }
 
-function stubRssFeed(items: Array<RssItem>) {
+function stubRssFeed(items: Array<RssItem>, channelXml?: string) {
   vi.mocked(safeFetchFeed).mockResolvedValue({
-    body: createRssFeed(items),
+    body: createRssFeed(items, channelXml),
     kind: 'ok',
   });
 }
 
-function createPodcastIndexFeedAnswer(): PodcastIndexAnswer {
+function stubListRssFeed(medium: string) {
+  stubRssFeed(
+    [],
+    `<podcast:medium>${medium}</podcast:medium>${LIST_CHANNEL_XML}`,
+  );
+}
+
+function createPodcastIndexFeedAnswer(
+  medium: null | string = null,
+): PodcastIndexAnswer {
   return async () =>
     Response.json({
       description: 'Found matching feed',
@@ -99,6 +125,7 @@ function createPodcastIndexFeedAnswer(): PodcastIndexAnswer {
         id: PODCAST_INDEX_FEED_ID,
         image: 'https://example.com/podcast-index.jpg',
         link: 'https://example.com/show',
+        medium,
         title: 'Podcast Index Show',
         type: 0,
         url: FEED_URL,
@@ -106,6 +133,9 @@ function createPodcastIndexFeedAnswer(): PodcastIndexAnswer {
       status: 'true',
     });
 }
+
+const PODCAST_INDEX_NO_EPISODES: PodcastIndexAnswer = async () =>
+  Response.json({ count: 0, items: [], status: 'true' });
 
 function createPodcastIndexEpisodeJson(guid: string) {
   return {
@@ -327,6 +357,236 @@ describe('loadFeed', () => {
       expect(result.episodes).toHaveLength(100);
       expect(result.episodes[0].identity).toBe('episode-150');
       expect(result.episodes[99].identity).toBe('episode-51');
+    });
+  });
+
+  describe('list feeds', () => {
+    it('should read the RSS feed with no episodes/byfeedid request when Podcast Index gives musicL', async () => {
+      const fetchSpy = stubPodcastIndex({
+        podcastsByFeedUrl: createPodcastIndexFeedAnswer('musicL'),
+      });
+
+      stubListRssFeed('musicL');
+
+      const result = await loadShow(encodeBase64Url(FEED_URL));
+
+      expect(getPodcastIndexEndpoints(fetchSpy)).toEqual([
+        'podcasts/byfeedurl',
+      ]);
+      expect(safeFetchFeed).toHaveBeenCalledWith(FEED_URL);
+      expect(result).toEqual({
+        episodes: [],
+        feed: expect.objectContaining({
+          isMusicList: true,
+          mediumKind: 'list',
+          podcastIndexId: PODCAST_INDEX_FEED_ID,
+          title: 'RSS Show',
+        }),
+        isPrivate: false,
+        kind: 'found',
+        list: {
+          pairs: LIST_PAIRS,
+          revision: computeListRevision(LIST_PAIRS),
+        },
+        source: 'rss',
+      });
+    });
+
+    it('should give the list kind and the list when Podcast Index does not know the feed and the RSS feed is a podcastL feed', async () => {
+      stubPodcastIndex({ podcastsByFeedUrl: PODCAST_INDEX_FEED_MISS });
+      stubListRssFeed('podcastL');
+
+      const result = await loadShow(encodeBase64Url(FEED_URL));
+
+      expect(result).toMatchObject({
+        episodes: [],
+        feed: { isMusicList: false, mediumKind: 'list' },
+        list: { pairs: LIST_PAIRS },
+        source: 'rss',
+      });
+    });
+
+    it('should give the list kind when Podcast Index gives podcast and no episodes, and the RSS feed gives musicL', async () => {
+      stubPodcastIndex({
+        episodesByFeedId: PODCAST_INDEX_NO_EPISODES,
+        podcastsByFeedUrl: createPodcastIndexFeedAnswer('podcast'),
+      });
+      stubListRssFeed('musicL');
+
+      const result = await loadShow(encodeBase64Url(FEED_URL));
+
+      expect(result).toMatchObject({
+        feed: { mediumKind: 'list', podcastIndexId: PODCAST_INDEX_FEED_ID },
+        list: { pairs: LIST_PAIRS },
+        source: 'rss',
+      });
+    });
+
+    it('should send no request to Podcast Index for a list feed with a Private URL, and give the list', async () => {
+      const fetchSpy = stubPodcastIndex({});
+
+      stubListRssFeed('podcastL');
+
+      const result = await loadShow(encodeBase64Url(PATREON_FEED_URL));
+
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        feed: { mediumKind: 'list' },
+        isPrivate: true,
+        list: { pairs: LIST_PAIRS },
+        source: 'rss',
+      });
+    });
+
+    it('should let the RSS feed decide the kind when Podcast Index gives musicL and the RSS feed has no medium', async () => {
+      stubPodcastIndex({
+        podcastsByFeedUrl: createPodcastIndexFeedAnswer('musicL'),
+      });
+      stubRssFeed([{ guid: 'episode-1' }]);
+
+      const result = await loadShow(encodeBase64Url(FEED_URL));
+
+      expect(result).toMatchObject({
+        episodes: [{ identity: 'episode-1' }],
+        feed: { isMusicList: false, mediumKind: 'standard' },
+        source: 'rss',
+      });
+      expect(result).not.toHaveProperty('list');
+    });
+
+    it('should give not-found when Podcast Index gives a list kind and the RSS feed is gone', async () => {
+      stubPodcastIndex({
+        podcastsByFeedUrl: createPodcastIndexFeedAnswer('podcastL'),
+      });
+      vi.mocked(safeFetchFeed).mockResolvedValue({
+        kind: 'error',
+        reason: 'http_status',
+        status: 404,
+      });
+
+      await expect(loadShow(encodeBase64Url(FEED_URL))).resolves.toEqual({
+        kind: 'not_found',
+      });
+    });
+
+    it('should give a standard show from Podcast Index the standard kind and no list', async () => {
+      stubPodcastIndex({
+        episodesByFeedId: async () =>
+          Response.json({
+            count: 1,
+            items: [createPodcastIndexEpisodeJson('episode-1')],
+            status: 'true',
+          }),
+        podcastsByFeedUrl: createPodcastIndexFeedAnswer('podcast'),
+      });
+
+      const result = await loadShow(encodeBase64Url(FEED_URL));
+
+      expect(result).toMatchObject({
+        feed: { isMusicList: false, mediumKind: 'standard' },
+        source: 'podcastIndex',
+      });
+      expect(result).not.toHaveProperty('list');
+    });
+
+    it('should give a standard show from the RSS feed the standard kind and no list', async () => {
+      stubPodcastIndex({ podcastsByFeedUrl: PODCAST_INDEX_FEED_MISS });
+      stubRssFeed([{ guid: 'episode-1' }]);
+
+      const result = await loadShow(encodeBase64Url(FEED_URL));
+
+      expect(result).toMatchObject({
+        feed: { isMusicList: false, mediumKind: 'standard' },
+        source: 'rss',
+      });
+      expect(result).not.toHaveProperty('list');
+    });
+  });
+
+  describe('feed fields of an episode', () => {
+    it('should give each episode of the show loader the medium kind and the author of its show from Podcast Index', async () => {
+      stubPodcastIndex({
+        episodesByFeedId: async () =>
+          Response.json({
+            count: 2,
+            items: [
+              createPodcastIndexEpisodeJson('song-2'),
+              createPodcastIndexEpisodeJson('song-1'),
+            ],
+            status: 'true',
+          }),
+        podcastsByFeedUrl: createPodcastIndexFeedAnswer('music'),
+      });
+
+      const result = await loadShow(encodeBase64Url(FEED_URL));
+
+      expect(result).toMatchObject({
+        episodes: [
+          { feedAuthor: 'Podcast Index Author', feedMediumKind: 'music' },
+          { feedAuthor: 'Podcast Index Author', feedMediumKind: 'music' },
+        ],
+        source: 'podcastIndex',
+      });
+    });
+
+    it('should give each episode of the show loader the medium kind and the author of its show from the RSS feed', async () => {
+      stubPodcastIndex({ podcastsByFeedUrl: PODCAST_INDEX_FEED_MISS });
+      stubRssFeed(
+        [{ guid: 'song-1' }, { guid: 'song-2' }],
+        '<podcast:medium>music</podcast:medium>',
+      );
+
+      const result = await loadShow(encodeBase64Url(FEED_URL));
+
+      expect(result).toMatchObject({
+        episodes: [
+          { feedAuthor: 'RSS Author', feedMediumKind: 'music' },
+          { feedAuthor: 'RSS Author', feedMediumKind: 'music' },
+        ],
+        source: 'rss',
+      });
+    });
+
+    it('should give the episode of the episode loader the medium kind and the author of its show from Podcast Index', async () => {
+      stubPodcastIndex({
+        episodeByGuid: async () =>
+          Response.json({
+            episode: createPodcastIndexEpisodeJson('song-1'),
+            status: 'true',
+          }),
+        podcastsByFeedUrl: createPodcastIndexFeedAnswer('music'),
+      });
+
+      const result = await loadEpisode(
+        encodeBase64Url(FEED_URL),
+        encodeBase64Url('song-1'),
+      );
+
+      expect(result).toMatchObject({
+        episode: {
+          feedAuthor: 'Podcast Index Author',
+          feedMediumKind: 'music',
+        },
+        source: 'podcastIndex',
+      });
+    });
+
+    it('should give the episode of the episode loader the medium kind and the author of its show from the RSS feed', async () => {
+      stubPodcastIndex({ podcastsByFeedUrl: PODCAST_INDEX_FEED_MISS });
+      stubRssFeed(
+        [{ guid: 'song-1' }],
+        '<podcast:medium>music</podcast:medium>',
+      );
+
+      const result = await loadEpisode(
+        encodeBase64Url(FEED_URL),
+        encodeBase64Url('song-1'),
+      );
+
+      expect(result).toMatchObject({
+        episode: { feedAuthor: 'RSS Author', feedMediumKind: 'music' },
+        source: 'rss',
+      });
     });
   });
 

@@ -7,10 +7,12 @@ import {
   episodesByFeedId,
   type PodcastIndexConfig,
 } from '@atdrago/podcast-index';
+import type { FeedList } from 'types/ListEntry';
 import type { PodcastEpisode, PodcastFeed } from 'types/PodcastFeed';
 import { decodeBase64UrlSegment, decodeFeedUrlSegment } from 'utils/base64Url';
 import { isPrivateFeedUrl } from 'utils/isPrivateFeedUrl';
 import { FeedUnavailableError } from 'utils/server/FeedUnavailableError';
+import { computeListRevision } from 'utils/server/listEntries';
 import {
   mapPodcastIndexEpisode,
   mapPodcastIndexFeed,
@@ -42,7 +44,11 @@ interface NotFound {
 }
 
 type LoadShowResult =
-  | (LoadedFeed & { episodes: Array<PodcastEpisode> })
+  | (LoadedFeed & {
+      episodes: Array<PodcastEpisode>;
+      /** Present exactly when the kind of the feed is `list`. */
+      list?: FeedList;
+    })
   | NotFound;
 
 type LoadEpisodeResult = (LoadedFeed & { episode: PodcastEpisode }) | NotFound;
@@ -56,6 +62,10 @@ const TRANSIENT_FEED_STATUSES = new Set([408, 429]);
 /**
  * Loads a show page from the `/feeds/<feed>` segment. A transient RSS failure
  * throws `FeedUnavailableError`. Any other miss gives the `not_found` result.
+ *
+ * A list feed takes the RSS path, because only the RSS feed holds its entries
+ * (KTD3). When the loader reads the RSS feed, the medium of the RSS feed
+ * decides the kind.
  */
 export const loadShow = cache(
   async (feedUrlBase64: string): Promise<LoadShowResult> => {
@@ -72,7 +82,11 @@ export const loadShow = cache(
         ? undefined
         : await fetchPodcastIndexFeed(feedUrl, config);
 
-    if (config !== undefined && podcastIndexFeed !== undefined) {
+    if (
+      config !== undefined &&
+      podcastIndexFeed !== undefined &&
+      podcastIndexFeed.mediumKind !== 'list'
+    ) {
       const episodes = await fetchPodcastIndexEpisodes(
         podcastIndexFeed,
         config,
@@ -95,6 +109,25 @@ export const loadShow = cache(
       return NOT_FOUND;
     }
 
+    const feed = {
+      ...rssFeed.feed,
+      podcastIndexId: podcastIndexFeed?.podcastIndexId,
+    };
+
+    if (feed.mediumKind === 'list') {
+      return {
+        episodes: [],
+        feed,
+        isPrivate,
+        kind: 'found',
+        list: {
+          pairs: rssFeed.listPairs,
+          revision: computeListRevision(rssFeed.listPairs),
+        },
+        source: 'rss',
+      };
+    }
+
     return {
       episodes: rssFeed.episodes
         .toSorted(
@@ -102,10 +135,7 @@ export const loadShow = cache(
             (right.datePublished ?? 0) - (left.datePublished ?? 0),
         )
         .slice(0, RSS_SHOW_EPISODE_LIMIT),
-      feed: {
-        ...rssFeed.feed,
-        podcastIndexId: podcastIndexFeed?.podcastIndexId,
-      },
+      feed,
       isPrivate,
       kind: 'found',
       source: 'rss',

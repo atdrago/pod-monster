@@ -35,7 +35,9 @@ const EPISODE_IDENTITY = 'episode-12';
 
 const FEED: PodcastFeed = {
   format: 'rss',
+  isMusicList: false,
   isSerial: false,
+  mediumKind: 'standard',
   title: 'Example Show',
   url: FEED_URL,
 };
@@ -43,6 +45,7 @@ const FEED: PodcastFeed = {
 const EPISODE: PodcastEpisode = {
   enclosureType: 'audio/mpeg',
   enclosureUrl: 'https://example.com/episode-12.mp3',
+  feedMediumKind: 'standard',
   feedTitle: 'Example Show',
   feedUrl: FEED_URL,
   identity: EPISODE_IDENTITY,

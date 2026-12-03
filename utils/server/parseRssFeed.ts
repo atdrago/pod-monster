@@ -9,12 +9,21 @@ import {
   type PodcastNs,
 } from 'feedsmith';
 
+import type { ListEntryPair } from 'types/ListEntry';
 import type { PodcastEpisode, PodcastFeed } from 'types/PodcastFeed';
 import { getEpisodeIdentity } from 'utils/getEpisodeIdentity';
+import { isMusicListMedium, toMediumKind } from 'utils/mediumKind';
+import { toListEntryPairs } from 'utils/server/listEntries';
 import { toHttpUrl } from 'utils/toHttpUrl';
 
 type ParseRssFeedResult =
-  | { episodes: Array<PodcastEpisode>; feed: PodcastFeed; kind: 'feed' }
+  | {
+      episodes: Array<PodcastEpisode>;
+      feed: PodcastFeed;
+      kind: 'feed';
+      /** The pairs of a list feed. A feed of another kind gives no pairs. */
+      listPairs: Array<ListEntryPair>;
+    }
   | { kind: 'not_a_feed' };
 
 type ParseFailureReason =
@@ -58,6 +67,7 @@ export function parseRssFeed(
   const feedTitle = channel.title?.trim() ?? '';
   const feedImage =
     toHttpUrl(channel.itunes?.image) ?? toHttpUrl(channel.image?.url);
+  const medium = channel.podcast?.medium;
   const feed: PodcastFeed = {
     author: channel.itunes?.author ?? channel.itunes?.owner?.name,
     categories: toCategoryNames(channel.itunes?.categories),
@@ -66,8 +76,10 @@ export function parseRssFeed(
     format: 'rss',
     funding: toFunding(channel.podcast?.fundings),
     image: feedImage,
+    isMusicList: isMusicListMedium(medium),
     isSerial: channel.itunes?.type === 'serial',
     link: toHttpUrl(channel.link),
+    mediumKind: toMediumKind(medium),
     title: feedTitle,
     url: feedUrl,
   };
@@ -95,7 +107,9 @@ export function parseRssFeed(
         toNonNegativeNumber(item.itunes?.episode),
       episodeType: item.itunes?.episodeType?.trim().toLowerCase() || undefined,
       explicit: item.itunes?.explicit,
+      feedAuthor: feed.author,
       feedImage,
+      feedMediumKind: feed.mediumKind,
       feedTitle,
       feedUrl,
       identity,
@@ -109,7 +123,15 @@ export function parseRssFeed(
     });
   }
 
-  return { episodes, feed, kind: 'feed' };
+  return {
+    episodes,
+    feed,
+    kind: 'feed',
+    listPairs:
+      feed.mediumKind === 'list'
+        ? toListEntryPairs(channel.podcast?.remoteItems)
+        : [],
+  };
 }
 
 function createParseFailure(reason: ParseFailureReason): ParseRssFeedResult {

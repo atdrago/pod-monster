@@ -33,7 +33,9 @@ const PRIVATE_FEED_URL = 'https://www.patreon.com/rss/show?auth=Token123';
 
 const FEED: PodcastFeed = {
   format: 'rss',
+  isMusicList: false,
   isSerial: false,
+  mediumKind: 'standard',
   title: 'Example Show',
   url: FEED_URL,
 };
