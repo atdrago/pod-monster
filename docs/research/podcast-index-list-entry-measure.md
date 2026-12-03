@@ -80,6 +80,18 @@ The `docs` folder of `ChadFarrow/chadf-musicl-playlists` holds 21 list feeds, an
 
 **Times** (the 18 calls of the second run, one call each second): each call took 53 to 135 ms. The batch calls took 85 and 103 ms. The 13 `episodes/byguid` calls took 53 to 118 ms. The first run also measured the batch calls: median 175 ms and 95th percentile 216 ms over 117 calls. Its times of the episode calls include the 429 answers, so they are not valid.
 
+## Payload of the largest list (U8)
+
+The page sends the pairs and the revision of a list to the browser in its RSC payload. On 2026-12-03, `MMM-music-playlist.xml` held 2,086 entries, one more than in the measure. Its pairs and revision as JSON:
+
+| Encoding | Size      |
+| -------- | --------- |
+| None     | 212,962 B |
+| gzip     | 84,740 B  |
+| Brotli   | 71,252 B  |
+
+The longest `itemGuid` of the list has 138 characters. The RSC payload in the HTML escapes each quote of the JSON, so the uncompressed page holds a little more than the JSON. The download of the list file itself was 271,153 B. The check sent no call to Podcast Index.
+
 ## The Wavlake album
 
 `podcasts/byfeedurl` gives the medium `music` for the album. `episodes/byfeedid` gives its 12 songs, and each song has `season: 0` and `episode: null`. The RSS feed has `podcast:season` 1 and a `podcast:episode` for each song, in the document order 3, 5, 6, 7, 11, 12, 2, 4, 8, 9, 10, 1. Thus the index has no track numbers.

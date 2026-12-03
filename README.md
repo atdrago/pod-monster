@@ -48,6 +48,10 @@ This is a [Next.js](https://nextjs.org/) project bootstrapped with [`create-next
    NEXT_PUBLIC_PODCAST_INDEX_API_SECRET="A7ndhfE7u#J7s3ud9fF7j8sS7eJiU^evk7yvBF"
    ```
 
+   #### **Turn off the entry lookup of list feeds (optional)**
+
+   The server asks Podcast Index for the entries of each list page. To stop these calls, set `DISABLE_LIST_ENTRY_LOOKUP=true` in `.env.local`, or in the Vercel project and then deploy again. Each entry then shows a retry row, and the server sends no entry call to Podcast Index.
+
 3. ### Run the development server
 
    ```bash

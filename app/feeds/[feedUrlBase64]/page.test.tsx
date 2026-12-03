@@ -203,6 +203,92 @@ describe('feeds show page', () => {
     expect(metadata.openGraph?.url).toBe(getPodcastPath({ feedUrl: FEED_URL }));
   });
 
+  describe('metadata', () => {
+    const COVER_URL = 'https://example.com/cover.jpg';
+    const LIST: FeedList = {
+      pairs: [{ feedGuid: 'feed-guid-1', itemGuid: 'item-guid-1' }],
+      revision: 'revision-1',
+    };
+
+    it.each<{ description: string; feed: PodcastFeed; list?: FeedList }>([
+      {
+        description: 'list',
+        feed: {
+          ...FEED,
+          description: 'The songs of the week.',
+          image: COVER_URL,
+          isMusicList: true,
+          mediumKind: 'list',
+          title: 'Example Playlist',
+        },
+        list: LIST,
+      },
+      {
+        description: 'album',
+        feed: {
+          ...FEED,
+          description: 'The first album of the band.',
+          image: COVER_URL,
+          mediumKind: 'music',
+          title: 'Example Album',
+        },
+      },
+    ])(
+      'should give the share preview of a $description its title, its description, and its cover',
+      async ({ feed, list }) => {
+        vi.mocked(loadShow).mockResolvedValue({
+          episodes: [],
+          feed,
+          isPrivate: false,
+          kind: 'found',
+          list,
+          source: 'rss',
+        });
+
+        const metadata = await generateMetadata(
+          createProps(encodeBase64Url(FEED_URL)),
+        );
+
+        expect(metadata.title).toBe(`${feed.title} - Pod Monster`);
+        expect(metadata.description).toBe(feed.description);
+        expect(metadata.openGraph).toMatchObject({
+          description: feed.description,
+          images: COVER_URL,
+          title: feed.title,
+          url: getPodcastPath({ feedUrl: FEED_URL }),
+        });
+        expect(metadata.twitter).toMatchObject({ images: COVER_URL });
+      },
+    );
+
+    it('should give a private list no URL tag, and ask search engines not to index it', async () => {
+      vi.mocked(loadShow).mockResolvedValue({
+        episodes: [],
+        feed: {
+          ...FEED,
+          image: COVER_URL,
+          mediumKind: 'list',
+          title: 'Private Playlist',
+          url: PRIVATE_FEED_URL,
+        },
+        isPrivate: true,
+        kind: 'found',
+        list: LIST,
+        source: 'rss',
+      });
+
+      const metadata = await generateMetadata(
+        createProps(encodeBase64Url(PRIVATE_FEED_URL)),
+      );
+
+      expect(metadata.robots).toEqual({ follow: false, index: false });
+      expect(metadata.openGraph?.title).toBe('Private Playlist');
+      expect(metadata.openGraph?.url).toBeUndefined();
+      expect(metadata.openGraph?.images).toBeUndefined();
+      expect(metadata.twitter?.images).toBeUndefined();
+    });
+  });
+
   describe('rows', () => {
     it('should show the episodes of a serial show oldest first, under "Episodes"', async () => {
       await renderShowPage({ ...FEED, image: COVER_IMAGE, isSerial: true }, [
