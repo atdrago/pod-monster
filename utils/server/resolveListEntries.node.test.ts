@@ -1018,6 +1018,42 @@ describe('resolveListEntries', () => {
       }
     });
 
+    it('should send the feed call of the next call at once after two calls reach the time limit', async () => {
+      const batchCallTimes = new Array<number>();
+
+      stubPodcastIndex({
+        answerBatch: async (feedGuids) => {
+          batchCallTimes.push(Date.now());
+
+          return answerFromRows(LIVE_ROWS)(feedGuids);
+        },
+      });
+
+      // Two calls of 26 index calls each need more than 8 seconds at 5 calls
+      // each second.
+      const earlierAnswersPromises = ['a', 'b'].map((prefix) =>
+        resolveListEntries(createEpisodePairs(ALBUM_FEED_GUID, 25, prefix)),
+      );
+
+      await vi.advanceTimersByTimeAsync(8_000);
+
+      const earlierAnswers = await Promise.all(earlierAnswersPromises);
+
+      expect(getStates(earlierAnswers.flat())).toContain('retry');
+      expect(getEventNames()).toEqual([
+        'list_entry_lookup_timed_out',
+        'list_entry_lookup_timed_out',
+      ]);
+
+      const laterStartTime = Date.now();
+      const laterAnswers = await resolveWithTimers(
+        createEpisodePairs(ALBUM_FEED_GUID, 1, 'c'),
+      );
+
+      expect(getStates(laterAnswers)).toEqual(['episode']);
+      expect(batchCallTimes.at(-1)).toBe(laterStartTime);
+    });
+
     it.each([
       { pauseSeconds: 60, retryAfter: undefined },
       { pauseSeconds: 120, retryAfter: '120' },

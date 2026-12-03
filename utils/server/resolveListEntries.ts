@@ -50,6 +50,8 @@ interface Slots {
 interface EntryLookup {
   callSlots: Slots;
   config: PodcastIndexConfig;
+  /** The time of the time limit, in milliseconds since the epoch. */
+  deadline: number;
   /** The endpoints and failures that this call logged one time. */
   loggedFailures: Set<string>;
   /** Aborts at the time limit. */
@@ -118,6 +120,7 @@ export async function resolveListEntries(
     return pairs.map(() => RETRY);
   }
 
+  const deadline = Date.now() + TIME_LIMIT_MILLISECONDS;
   const timeLimit = new AbortController();
   // A call that is in flight at the time limit can answer later. The race
   // keeps that late answer out of the result.
@@ -139,6 +142,7 @@ export async function resolveListEntries(
   const lookup: EntryLookup = {
     callSlots: createSlots(CALL_SLOT_COUNT),
     config,
+    deadline,
     loggedFailures: new Set(),
     signal: timeLimit.signal,
     utcDate: new Date().toISOString().slice(0, 10),
@@ -425,7 +429,7 @@ async function callPodcastIndex<TResponse>(
   call: () => Promise<TResponse>,
   lookup: EntryLookup,
 ): Promise<TResponse | undefined> {
-  const { callSlots, signal } = lookup;
+  const { callSlots, deadline, signal } = lookup;
 
   if (isPaused() || !(await callSlots.acquire(signal))) {
     return undefined;
@@ -438,7 +442,7 @@ async function callPodcastIndex<TResponse>(
 
     try {
       // A pause can start while the call waits for its turn.
-      if (!(await waitForTurn(signal)) || isPaused()) {
+      if (!(await waitForTurn({ deadline, signal })) || isPaused()) {
         return undefined;
       }
 
@@ -480,15 +484,33 @@ function isPaused(): boolean {
  * Waits for the next free turn of the pace. Gives `false` when the time limit
  * passes first. A cache hit sends no call, so it takes no turn.
  */
-function waitForTurn(signal: AbortSignal): Promise<boolean> {
+function waitForTurn({
+  deadline,
+  signal,
+}: Pick<EntryLookup, 'deadline' | 'signal'>): Promise<boolean> {
   const now = Date.now();
   const turnTime = Math.max(now, nextTurnTime);
 
-  nextTurnTime = turnTime + PACE_INTERVAL_MILLISECONDS;
-
   return new Promise((resolve) => {
-    if (signal.aborted || turnTime === now) {
-      resolve(!signal.aborted);
+    if (signal.aborted) {
+      resolve(false);
+
+      return;
+    }
+
+    // A turn at or after the time limit can send no call. The call waits for
+    // the time limit and takes no turn, so the next lookup does not wait
+    // behind a turn that no call uses.
+    if (turnTime >= deadline) {
+      signal.addEventListener('abort', () => resolve(false), { once: true });
+
+      return;
+    }
+
+    nextTurnTime = turnTime + PACE_INTERVAL_MILLISECONDS;
+
+    if (turnTime === now) {
+      resolve(true);
 
       return;
     }
