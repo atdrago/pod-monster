@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { LazyMotion, MotionGlobalConfig, domAnimation } from 'framer-motion';
 import { usePathname } from 'next/navigation';
 import type { PropsWithChildren } from 'react';
@@ -7,8 +13,14 @@ import { commands, page } from 'vitest/browser';
 
 import { MediaProvider, useMediaContext } from 'contexts/MediaContext';
 import { SettingsProvider, useSettingsContext } from 'contexts/SettingsContext';
+import { usePlayEpisodeAt } from 'hooks/usePlayEpisodeAt';
+import { playOrderSourceQueryOptions } from 'rest/fetchPlayOrderSource';
+import type { ListPlayOrder, PlayOrder } from 'types/PlayOrder';
+import type { PlayOrderSource } from 'types/PlayOrderSource';
+import type { PodcastEpisode } from 'types/PodcastFeed';
 import { decodeBase64UrlSegment, decodeFeedUrlSegment } from 'utils/base64Url';
-import { getEpisodePath } from 'utils/paths';
+import type { MediumKind } from 'utils/mediumKind';
+import { getEpisodePath, getPodcastPath } from 'utils/paths';
 
 import { MediaPlayer } from './MediaPlayer';
 
@@ -27,6 +39,23 @@ const EPISODE_IDENTITY = 'tag:example.com,2026:episode/1?part=a&lang=fr ü';
 const EPISODE_TITLE = 'Episode 1';
 const FEED_TITLE = 'Example Show';
 const SILENT_AUDIO_DURATION_IN_SECONDS = 30;
+const LIST_FEED_URL = 'https://example.com/lists/list.xml?token=Secret123';
+const LIST_PAIR = { feedGuid: 'feed-guid-1', itemGuid: EPISODE_IDENTITY };
+const LIST_REVISION = 'revision-1';
+
+/** A list order at the one entry of the list, the episode in the player. */
+function createListOrder({
+  isMusicList,
+}: Pick<ListPlayOrder, 'isMusicList'>): ListPlayOrder {
+  return {
+    feedUrl: LIST_FEED_URL,
+    isMusicList,
+    kind: 'list',
+    pair: LIST_PAIR,
+    position: 0,
+    revision: LIST_REVISION,
+  };
+}
 
 function deleteDatabase() {
   return new Promise<void>((resolve, reject) => {
@@ -110,6 +139,129 @@ function createSilentWavUrl(durationInSeconds: number) {
   return URL.createObjectURL(new Blob([view.buffer], { type: 'audio/wav' }));
 }
 
+const START_FEED_URL = 'https://example.com/feed.xml';
+
+interface PendingPlay {
+  element: HTMLMediaElement;
+  reject: (reason: unknown) => void;
+  resolve: () => void;
+}
+
+/**
+ * Replaces `play()` of each media element. The file does not really start in
+ * the test browser, so each call stays pending until the test settles it.
+ */
+function stubMediaElementPlay() {
+  const pendingPlays: Array<PendingPlay> = [];
+  const play = vi
+    .spyOn(HTMLMediaElement.prototype, 'play')
+    .mockImplementation(function (this: HTMLMediaElement) {
+      return new Promise<void>((resolve, reject) => {
+        pendingPlays.push({ element: this, reject, resolve });
+      });
+    });
+
+  return { pendingPlays, play };
+}
+
+/** Fires `playing` and resolves each pending `play()` of the element. */
+async function startPlayback(
+  element: HTMLMediaElement,
+  pendingPlays: Array<PendingPlay>,
+) {
+  await act(async () => {
+    element.dispatchEvent(new Event('playing'));
+
+    for (const pendingPlay of pendingPlays) {
+      if (pendingPlay.element === element) {
+        pendingPlay.resolve();
+      }
+    }
+  });
+}
+
+function createEpisode(identity: string) {
+  return {
+    enclosureType: 'audio/wav',
+    enclosureUrl: createSilentWavUrl(SILENT_AUDIO_DURATION_IN_SECONDS),
+    feedMediumKind: 'standard',
+    feedTitle: FEED_TITLE,
+    feedUrl: START_FEED_URL,
+    identity,
+    title: `Title of ${identity}`,
+  } satisfies PodcastEpisode;
+}
+
+function getAudioElement() {
+  return document.querySelector('audio')!;
+}
+
+async function waitForMetadata(enclosureUrl: string) {
+  await waitFor(() => {
+    const audioElement = getAudioElement();
+
+    expect(audioElement.src).toBe(enclosureUrl);
+    expect(audioElement.readyState).toBeGreaterThanOrEqual(
+      HTMLMediaElement.HAVE_METADATA,
+    );
+  });
+
+  return getAudioElement();
+}
+
+type MediaContextValue = ReturnType<typeof useMediaContext>;
+
+type StartEpisodePromise = ReturnType<MediaContextValue['startEpisode']>;
+
+type RenderedPosition = Pick<
+  MediaContextValue,
+  'episodeIdentity' | 'mediaPlayerCurrentTime'
+>;
+
+async function renderPlayerWithTwoEpisodes({
+  renderedPositions,
+}: { renderedPositions?: Array<RenderedPosition> } = {}) {
+  vi.mocked(usePathname).mockReturnValue('/');
+
+  const episodeA = createEpisode('episode-a');
+  const episodeB = createEpisode('episode-b');
+  const rendered = renderHook(
+    () => {
+      const media = useMediaContext();
+
+      renderedPositions?.push({
+        episodeIdentity: media.episodeIdentity,
+        mediaPlayerCurrentTime: media.mediaPlayerCurrentTime,
+      });
+
+      return {
+        media,
+        playEpisodeA: usePlayEpisodeAt({ episode: episodeA }),
+        playEpisodeB: usePlayEpisodeAt({ episode: episodeB }),
+        settings: useSettingsContext(),
+      };
+    },
+    { wrapper: Providers },
+  );
+
+  await waitFor(() =>
+    expect(rendered.result.current.settings.isDoneHydratingFromIdb).toBe(true),
+  );
+
+  return { ...rendered, episodeA, episodeB };
+}
+
+function toEpisodeReference({
+  feedUrl,
+  identity,
+}: Pick<PodcastEpisode, 'feedUrl' | 'identity'>) {
+  return { episodeIdentity: identity, feedUrl };
+}
+
+function waitForDebounce() {
+  return act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+}
+
 /**
  * The screenshot takes this frame and not the root of the player, because the
  * shadow of the player falls outside the root.
@@ -141,22 +293,74 @@ function PlayerFrame({
   );
 }
 
+/**
+ * The source of the list of the list order in the frame. The list holds one
+ * entry, so the player sends no request for the entries.
+ */
+const FRAME_LIST_SOURCE: PlayOrderSource = {
+  entries: [LIST_PAIR],
+  isMusicList: true,
+  kind: 'list',
+  revision: LIST_REVISION,
+};
+
+/**
+ * The source of the album of the song in the frame. The song is not the last
+ * song, so Next is on.
+ */
+const FRAME_ALBUM_SOURCE: PlayOrderSource = {
+  kind: 'album',
+  tracks: [
+    {
+      feedMediumKind: 'music',
+      feedTitle: FEED_TITLE,
+      feedUrl: FEED_URL,
+      identity: EPISODE_IDENTITY,
+      title: EPISODE_TITLE,
+    },
+    {
+      feedMediumKind: 'music',
+      feedTitle: FEED_TITLE,
+      feedUrl: FEED_URL,
+      identity: 'song-2',
+      title: 'Song 2',
+    },
+  ],
+};
+
 async function renderMediaPlayerFrame({
   className,
   isPinned = false,
+  mediumKind = 'standard',
+  playOrder,
   size,
 }: {
   className?: string;
   isPinned?: boolean;
+  mediumKind?: MediumKind;
+  playOrder?: PlayOrder;
   size: 1 | 2;
 }) {
   vi.mocked(usePathname).mockReturnValue('/');
+
+  const queryClient = new QueryClient();
+
+  // The cache holds the source of the album and of the list, so the player
+  // sends no request.
+  queryClient.setQueryData(
+    playOrderSourceQueryOptions(FEED_URL).queryKey,
+    FRAME_ALBUM_SOURCE,
+  );
+  queryClient.setQueryData(
+    playOrderSourceQueryOptions(LIST_FEED_URL).queryKey,
+    FRAME_LIST_SOURCE,
+  );
 
   const rendered = renderHook(
     () => ({ media: useMediaContext(), settings: useSettingsContext() }),
     {
       wrapper: ({ children }: PropsWithChildren) => (
-        <QueryClientProvider client={new QueryClient()}>
+        <QueryClientProvider client={queryClient}>
           <SettingsProvider>
             <LazyMotion features={domAnimation}>
               <MediaProvider>
@@ -183,6 +387,15 @@ async function renderMediaPlayerFrame({
     media.setEpisodeTitle(EPISODE_TITLE);
     media.setSrc(createSilentWavUrl(SILENT_AUDIO_DURATION_IN_SECONDS));
     media.setSize(size);
+    media.setMediumKind(mediumKind);
+
+    if (mediumKind === 'music') {
+      media.setPlayOrder({ feedUrl: FEED_URL, kind: 'album' });
+    }
+
+    if (playOrder !== undefined) {
+      media.setPlayOrder(playOrder);
+    }
   });
 
   expect(await screen.findByText('00:00:30')).toBeInTheDocument();
@@ -248,6 +461,141 @@ describe('MediaPlayer', () => {
     ).toHaveAttribute('href', playerEpisodePath);
   });
 
+  describe('list link', () => {
+    const listPath = getPodcastPath({ feedUrl: LIST_FEED_URL });
+
+    beforeEach(() => {
+      // Each request of the player stays pending, so no request leaves the
+      // test.
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => new Promise<Response>(() => {})),
+      );
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    async function renderMediaPlayerWithPlayOrder(
+      pathname: string,
+      playOrder: PlayOrder | null,
+    ) {
+      const rendered = await renderMediaPlayerWithEpisode(pathname);
+
+      act(() => rendered.result.current.media.setPlayOrder(playOrder));
+
+      expect(await screen.findByText(EPISODE_TITLE)).toBeInTheDocument();
+
+      return rendered;
+    }
+
+    it('should link to the list page with "Go to Playlist" for the list order of a musicL list', async () => {
+      await renderMediaPlayerWithPlayOrder(
+        '/',
+        createListOrder({ isMusicList: true }),
+      );
+
+      expect(
+        screen.getByRole('link', { name: 'Go to Playlist' }),
+      ).toHaveAttribute('href', listPath);
+      expect(
+        screen.queryByRole('link', { name: 'Go to List' }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('should link to the list page with "Go to List" for the list order of each other list', async () => {
+      await renderMediaPlayerWithPlayOrder(
+        '/',
+        createListOrder({ isMusicList: false }),
+      );
+
+      expect(screen.getByRole('link', { name: 'Go to List' })).toHaveAttribute(
+        'href',
+        listPath,
+      );
+      expect(
+        screen.queryByRole('link', { name: 'Go to Playlist' }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('should show the list link and no episode link on the page of the episode in the player', async () => {
+      await renderMediaPlayerWithPlayOrder(
+        getEpisodePath({
+          episodeIdentity: EPISODE_IDENTITY,
+          feedUrl: FEED_URL,
+        }),
+        createListOrder({ isMusicList: true }),
+      );
+
+      expect(
+        screen.getByRole('link', { name: 'Go to Playlist' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('link', { name: EPISODE_TITLE }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('should show no list link on the list page of the order', async () => {
+      await renderMediaPlayerWithPlayOrder(
+        listPath,
+        createListOrder({ isMusicList: true }),
+      );
+
+      expect(
+        screen.getByRole('link', { name: EPISODE_TITLE }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('link', { name: /^Go to/ }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('should show the list link on the list page of another list', async () => {
+      await renderMediaPlayerWithPlayOrder(
+        getPodcastPath({ feedUrl: 'https://example.com/lists/other.xml' }),
+        createListOrder({ isMusicList: true }),
+      );
+
+      expect(
+        screen.getByRole('link', { name: 'Go to Playlist' }),
+      ).toHaveAttribute('href', listPath);
+    });
+
+    it('should show no list link with an album order', async () => {
+      await renderMediaPlayerWithPlayOrder('/', {
+        feedUrl: FEED_URL,
+        kind: 'album',
+      });
+
+      expect(
+        screen.queryByRole('link', { name: /^Go to/ }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('should show no list link with no order', async () => {
+      await renderMediaPlayerWithPlayOrder('/', null);
+
+      expect(
+        screen.queryByRole('link', { name: /^Go to/ }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('should show no list link in the small player', async () => {
+      const { result } = await renderMediaPlayerWithPlayOrder(
+        '/',
+        createListOrder({ isMusicList: true }),
+      );
+
+      act(() => result.current.media.setSize(1));
+
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('link', { name: 'Go to Playlist' }),
+        ).not.toBeInTheDocument(),
+      );
+    });
+  });
+
   describe('medium words', () => {
     it('should read "Play podcast" for an episode of a standard show', async () => {
       await renderMediaPlayerWithEpisode('/');
@@ -299,6 +647,637 @@ describe('MediaPlayer', () => {
         expect(await screen.findByText(loadFailureText)).toBeInTheDocument();
       },
     );
+  });
+
+  describe('track controls', () => {
+    it('should show "Previous song" and "Next song", and no skip button and no speed control, for a song', async () => {
+      const { result } = await renderMediaPlayerWithEpisode('/');
+
+      act(() => result.current.media.setMediumKind('music'));
+
+      expect(
+        await screen.findByRole('button', { name: 'Previous song' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Next song' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByLabelText('Rewind 15 seconds')).toBeNull();
+      expect(screen.queryByLabelText('Skip 30 seconds')).toBeNull();
+      expect(screen.queryByRole('combobox')).toBeNull();
+    });
+
+    it('should show the two skip buttons and the speed control, and no track control, for a standard episode', async () => {
+      await renderMediaPlayerWithEpisode('/');
+
+      expect(
+        await screen.findByRole('button', { name: 'Rewind 15 seconds' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Skip 30 seconds' }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('combobox')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Previous song')).toBeNull();
+      expect(screen.queryByLabelText('Next song')).toBeNull();
+    });
+
+    it('should turn Next and Previous off for a song with no Play order', async () => {
+      const { result } = await renderMediaPlayerWithEpisode('/');
+
+      act(() => {
+        result.current.media.setFeedTitle(FEED_TITLE);
+        result.current.media.setMediumKind('music');
+      });
+
+      expect(
+        await screen.findByRole('button', { name: 'Previous song' }),
+      ).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Next song' })).toBeDisabled();
+    });
+  });
+
+  describe('start of an episode', () => {
+    let playStub: ReturnType<typeof stubMediaElementPlay>;
+
+    beforeEach(() => {
+      playStub = stubMediaElementPlay();
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('should start an episode at its saved position', async () => {
+      const { episodeB, result } = await renderPlayerWithTwoEpisodes();
+
+      await act(() =>
+        result.current.settings.setEpisodeSettingsItem(
+          toEpisodeReference(episodeB),
+          { currentTime: 12, duration: 30 },
+        ),
+      );
+      act(() => {
+        result.current.playEpisodeB();
+      });
+
+      const audioElement = await waitForMetadata(episodeB.enclosureUrl);
+
+      await waitFor(() => expect(audioElement.currentTime).toBe(12));
+      expect(result.current.media.currentTime).toBe(12);
+      expect(result.current.media.mediaPlayerCurrentTime).toBe(12);
+    });
+
+    it('should start an episode at a given time', async () => {
+      const { episodeB, result } = await renderPlayerWithTwoEpisodes();
+
+      await act(() =>
+        result.current.settings.setEpisodeSettingsItem(
+          toEpisodeReference(episodeB),
+          { currentTime: 12, duration: 30 },
+        ),
+      );
+      act(() => {
+        result.current.playEpisodeB(5);
+      });
+
+      const audioElement = await waitForMetadata(episodeB.enclosureUrl);
+
+      await waitFor(() => expect(audioElement.currentTime).toBe(5));
+      expect(result.current.media.currentTime).toBe(5);
+      expect(result.current.media.mediaPlayerCurrentTime).toBe(5);
+    });
+
+    it('should seek the episode in the player and not load its file again', async () => {
+      const { episodeA, result } = await renderPlayerWithTwoEpisodes();
+
+      act(() => {
+        result.current.playEpisodeA();
+      });
+
+      const audioElement = await waitForMetadata(episodeA.enclosureUrl);
+
+      await startPlayback(audioElement, playStub.pendingPlays);
+
+      const loadEvents: Array<string> = [];
+
+      audioElement.addEventListener('emptied', () =>
+        loadEvents.push('emptied'),
+      );
+      audioElement.addEventListener('loadstart', () =>
+        loadEvents.push('loadstart'),
+      );
+      act(() => {
+        result.current.playEpisodeA(7);
+      });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+      expect(getAudioElement()).toBe(audioElement);
+      expect(audioElement.src).toBe(episodeA.enclosureUrl);
+      expect(audioElement.currentTime).toBe(7);
+      expect(result.current.media.mediaPlayerCurrentTime).toBe(7);
+      expect(loadEvents).toEqual([]);
+    });
+
+    it('should load the file again and play it at a press on Play after an error', async () => {
+      const load = vi.spyOn(HTMLMediaElement.prototype, 'load');
+      const { episodeA, result } = await renderPlayerWithTwoEpisodes();
+
+      act(() => {
+        result.current.playEpisodeA();
+      });
+
+      const audioElement = await waitForMetadata(episodeA.enclosureUrl);
+
+      act(() => {
+        audioElement.dispatchEvent(new Event('error'));
+      });
+
+      expect(
+        await screen.findByText(
+          '⚠️ Failed to load episode. Press play to retry.',
+        ),
+      ).toBeInTheDocument();
+
+      const playCallCount = playStub.play.mock.calls.length;
+
+      fireEvent.click(screen.getByLabelText('Play podcast'));
+
+      expect(load).toHaveBeenCalledOnce();
+      expect(playStub.play.mock.calls.length).toBeGreaterThan(playCallCount);
+      expect(load.mock.invocationCallOrder[0]).toBeLessThan(
+        playStub.play.mock.invocationCallOrder.at(-1)!,
+      );
+      await waitFor(() => expect(result.current.media.didError).toBe(false));
+    });
+
+    it('should save the position of the last episode at a change of episode', async () => {
+      const { episodeA, episodeB, result } =
+        await renderPlayerWithTwoEpisodes();
+
+      await act(() =>
+        result.current.settings.setEpisodeSettingsItem(
+          toEpisodeReference(episodeB),
+          { currentTime: 12, duration: 30 },
+        ),
+      );
+      act(() => {
+        result.current.playEpisodeA();
+      });
+
+      const audioElementOfA = await waitForMetadata(episodeA.enclosureUrl);
+
+      await startPlayback(audioElementOfA, playStub.pendingPlays);
+      act(() => {
+        audioElementOfA.currentTime = 10;
+      });
+      await waitFor(() =>
+        expect(result.current.media.mediaPlayerCurrentTime).toBe(10),
+      );
+      act(() => {
+        result.current.playEpisodeB();
+      });
+
+      const audioElementOfB = await waitForMetadata(episodeB.enclosureUrl);
+
+      await waitFor(() => expect(audioElementOfB.currentTime).toBe(12));
+      await waitForDebounce();
+
+      expect(
+        result.current.settings.getEpisodeSettingsItem(
+          toEpisodeReference(episodeA),
+        )?.currentTime,
+      ).toBe(10);
+      expect(
+        result.current.settings.getEpisodeSettingsItem(
+          toEpisodeReference(episodeB),
+        )?.currentTime,
+      ).toBe(12);
+    });
+
+    it('should load a new episode in the same audio element', async () => {
+      const { episodeA, episodeB, result } =
+        await renderPlayerWithTwoEpisodes();
+
+      act(() => {
+        result.current.media.startEpisode({ episode: episodeA });
+      });
+
+      const audioElementOfA = await waitForMetadata(episodeA.enclosureUrl);
+
+      await startPlayback(audioElementOfA, playStub.pendingPlays);
+      act(() => {
+        result.current.media.startEpisode({ episode: episodeB });
+      });
+
+      expect(await waitForMetadata(episodeB.enclosureUrl)).toBe(
+        audioElementOfA,
+      );
+      expect(result.current.media.episodeIdentity).toBe(episodeB.identity);
+    });
+
+    it('should call play() before the start function returns, when the player is closed', async () => {
+      const { episodeA, result } = await renderPlayerWithTwoEpisodes();
+
+      expect(document.querySelector('audio')).toBeNull();
+
+      let playContextsAtReturn: Array<unknown> = [];
+
+      act(() => {
+        result.current.media.startEpisode({ episode: episodeA });
+        playContextsAtReturn = [...playStub.play.mock.contexts];
+      });
+
+      expect(playContextsAtReturn).toEqual([getAudioElement()]);
+    });
+
+    it('should call play() before the start function returns, when the player is open', async () => {
+      const { episodeA, episodeB, result } =
+        await renderPlayerWithTwoEpisodes();
+
+      act(() => {
+        result.current.media.startEpisode({ episode: episodeA });
+      });
+
+      const audioElement = await waitForMetadata(episodeA.enclosureUrl);
+
+      await startPlayback(audioElement, playStub.pendingPlays);
+
+      const playCallCount = playStub.play.mock.calls.length;
+      let playContextsAtReturn: Array<unknown> = [];
+
+      act(() => {
+        result.current.media.startEpisode({ episode: episodeB });
+        playContextsAtReturn = playStub.play.mock.contexts.slice(playCallCount);
+      });
+
+      expect(playContextsAtReturn).toEqual([audioElement]);
+      expect(audioElement.src).toBe(episodeB.enclosureUrl);
+    });
+
+    it('should not take the time 0 of the emptied element as the position of the new episode', async () => {
+      const renderedPositions: Array<RenderedPosition> = [];
+      const { episodeA, episodeB, result } = await renderPlayerWithTwoEpisodes({
+        renderedPositions,
+      });
+
+      await act(() =>
+        result.current.settings.setEpisodeSettingsItem(
+          toEpisodeReference(episodeB),
+          { currentTime: 12, duration: 30 },
+        ),
+      );
+      act(() => {
+        result.current.media.startEpisode({ episode: episodeA });
+      });
+
+      const audioElement = await waitForMetadata(episodeA.enclosureUrl);
+
+      await startPlayback(audioElement, playStub.pendingPlays);
+      act(() => {
+        audioElement.currentTime = 10;
+      });
+      await waitFor(() =>
+        expect(result.current.media.mediaPlayerCurrentTime).toBe(10),
+      );
+
+      act(() => {
+        result.current.media.startEpisode({ episode: episodeB });
+      });
+      await waitForMetadata(episodeB.enclosureUrl);
+      await waitFor(() => expect(audioElement.currentTime).toBe(12));
+
+      // Chromium reports the start position of the new file here. Another
+      // browser can report 0 before the file loads (KTD14).
+      Object.defineProperty(audioElement, 'currentTime', {
+        configurable: true,
+        get: () => 0,
+      });
+      act(() => {
+        audioElement.dispatchEvent(new Event('timeupdate'));
+      });
+      Reflect.deleteProperty(audioElement, 'currentTime');
+
+      await startPlayback(audioElement, playStub.pendingPlays);
+      await waitForDebounce();
+
+      expect(
+        renderedPositions
+          .filter(({ episodeIdentity }) => episodeIdentity === 'episode-b')
+          .map(({ mediaPlayerCurrentTime }) => mediaPlayerCurrentTime),
+      ).not.toContain(0);
+      expect(
+        result.current.settings.getEpisodeSettingsItem(
+          toEpisodeReference(episodeB),
+        )?.currentTime,
+      ).toBe(12);
+      expect(
+        result.current.settings.getEpisodeSettingsItem(
+          toEpisodeReference(episodeA),
+        )?.currentTime,
+      ).toBe(10);
+    });
+
+    it('should not pause at the abort event of a change of file', async () => {
+      const { episodeA, episodeB, result } =
+        await renderPlayerWithTwoEpisodes();
+
+      act(() => {
+        result.current.media.startEpisode({ episode: episodeA });
+      });
+
+      const audioElement = await waitForMetadata(episodeA.enclosureUrl);
+
+      await startPlayback(audioElement, playStub.pendingPlays);
+
+      const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause');
+      let abortEventCount = 0;
+
+      audioElement.addEventListener('abort', () => {
+        abortEventCount += 1;
+      });
+      act(() => {
+        result.current.media.startEpisode({ episode: episodeB });
+      });
+      await waitFor(() => expect(abortEventCount).toBe(1));
+
+      expect(pause).not.toHaveBeenCalled();
+      expect(result.current.media.isPaused).toBe(false);
+      expect(screen.getByLabelText('Pause podcast')).toBeInTheDocument();
+    });
+
+    it('should pause at an abort event when no start is in flight', async () => {
+      const { episodeA, result } = await renderPlayerWithTwoEpisodes();
+
+      act(() => {
+        result.current.media.startEpisode({ episode: episodeA });
+      });
+
+      const audioElement = await waitForMetadata(episodeA.enclosureUrl);
+
+      await startPlayback(audioElement, playStub.pendingPlays);
+
+      const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause');
+
+      act(() => {
+        audioElement.dispatchEvent(new Event('abort'));
+      });
+
+      expect(pause).toHaveBeenCalled();
+      expect(result.current.media.isPaused).toBe(true);
+    });
+
+    it('should show no error when a second start replaces the first one before it plays', async () => {
+      const { episodeA, episodeB, result } =
+        await renderPlayerWithTwoEpisodes();
+      let startOfA: StartEpisodePromise | undefined;
+      let startOfB: StartEpisodePromise | undefined;
+
+      act(() => {
+        startOfA = result.current.media.startEpisode({ episode: episodeA });
+      });
+      act(() => {
+        startOfB = result.current.media.startEpisode({ episode: episodeB });
+      });
+      await act(async () => {
+        playStub.pendingPlays[0].reject(
+          new DOMException(
+            'The play() request was interrupted by a new load request.',
+            'AbortError',
+          ),
+        );
+      });
+
+      expect(await startOfA).toEqual({ status: 'aborted' });
+      expect(result.current.media.isStartInFlight).toBe(true);
+
+      await startPlayback(getAudioElement(), playStub.pendingPlays);
+
+      expect(await startOfB).toEqual({ status: 'playing' });
+      expect(result.current.media.didError).toBe(false);
+      expect(result.current.media.isStartInFlight).toBe(false);
+      expect(result.current.media.isPaused).toBe(false);
+      expect(result.current.media.episodeIdentity).toBe(episodeB.identity);
+      expect(getAudioElement().src).toBe(episodeB.enclosureUrl);
+      expect(screen.getByText(FEED_TITLE)).toBeInTheDocument();
+    });
+
+    it('should give the reason when the browser refuses the start', async () => {
+      const { episodeA, result } = await renderPlayerWithTwoEpisodes();
+      const refusal = new DOMException('No user gesture', 'NotAllowedError');
+      let startOfA: StartEpisodePromise | undefined;
+
+      act(() => {
+        startOfA = result.current.media.startEpisode({ episode: episodeA });
+      });
+      await act(async () => {
+        playStub.pendingPlays[0].reject(refusal);
+      });
+
+      expect(await startOfA).toEqual({ error: refusal, status: 'failed' });
+      expect(result.current.media.isStartInFlight).toBe(false);
+    });
+
+    it('should hold isStartInFlight from the start to the first playing event', async () => {
+      const { episodeA, result } = await renderPlayerWithTwoEpisodes();
+
+      expect(result.current.media.isStartInFlight).toBe(false);
+
+      act(() => {
+        result.current.media.startEpisode({ episode: episodeA });
+      });
+
+      expect(result.current.media.isStartInFlight).toBe(true);
+
+      const audioElement = await waitForMetadata(episodeA.enclosureUrl);
+
+      expect(result.current.media.isStartInFlight).toBe(true);
+
+      act(() => {
+        audioElement.dispatchEvent(new Event('playing'));
+      });
+
+      expect(result.current.media.isStartInFlight).toBe(false);
+    });
+
+    it('should clear isStartInFlight at an error event', async () => {
+      const { episodeA, result } = await renderPlayerWithTwoEpisodes();
+
+      act(() => {
+        result.current.media.startEpisode({ episode: episodeA });
+      });
+
+      expect(result.current.media.isStartInFlight).toBe(true);
+
+      act(() => {
+        getAudioElement().dispatchEvent(new Event('error'));
+      });
+
+      expect(result.current.media.isStartInFlight).toBe(false);
+      expect(result.current.media.didError).toBe(true);
+    });
+
+    it('should load the file again when the episode in the player starts after an error', async () => {
+      const load = vi.spyOn(HTMLMediaElement.prototype, 'load');
+      const { episodeA, result } = await renderPlayerWithTwoEpisodes();
+
+      act(() => {
+        result.current.media.startEpisode({ episode: episodeA });
+      });
+
+      const audioElement = await waitForMetadata(episodeA.enclosureUrl);
+
+      act(() => {
+        audioElement.dispatchEvent(new Event('error'));
+      });
+
+      const playCallCount = playStub.play.mock.calls.length;
+
+      act(() => {
+        result.current.media.startEpisode({ episode: episodeA });
+      });
+
+      expect(load).toHaveBeenCalledOnce();
+      expect(playStub.play.mock.contexts.slice(playCallCount)).toEqual([
+        audioElement,
+      ]);
+      expect(load.mock.invocationCallOrder[0]).toBeLessThan(
+        playStub.play.mock.invocationCallOrder[playCallCount],
+      );
+      expect(result.current.media.didError).toBe(false);
+    });
+
+    it('should keep the saved rate after a change of file', async () => {
+      const { episodeA, episodeB, result } =
+        await renderPlayerWithTwoEpisodes();
+
+      act(() => result.current.media.setPlaybackRate(1.5));
+      act(() => {
+        result.current.media.startEpisode({ episode: episodeA });
+      });
+
+      const audioElement = await waitForMetadata(episodeA.enclosureUrl);
+
+      await startPlayback(audioElement, playStub.pendingPlays);
+      act(() => {
+        result.current.media.startEpisode({ episode: episodeB });
+      });
+      await waitForMetadata(episodeB.enclosureUrl);
+
+      expect(audioElement.playbackRate).toBe(1.5);
+      expect(audioElement.defaultPlaybackRate).toBe(1.5);
+    });
+
+    it('should play a song at the rate 1 with no speed control, and a standard episode after it at the saved rate with the speed control', async () => {
+      const { episodeA, result } = await renderPlayerWithTwoEpisodes();
+      const song = {
+        ...createEpisode('song-1'),
+        feedMediumKind: 'music',
+      } satisfies PodcastEpisode;
+
+      act(() => result.current.media.setPlaybackRate(1.5));
+      act(() => {
+        result.current.media.startEpisode({ episode: song });
+      });
+
+      const audioElement = await waitForMetadata(song.enclosureUrl);
+
+      expect(audioElement.playbackRate).toBe(1);
+      expect(audioElement.defaultPlaybackRate).toBe(1);
+      expect(screen.queryByRole('combobox')).toBeNull();
+      expect(result.current.media.playbackRate).toBe(1.5);
+
+      await startPlayback(audioElement, playStub.pendingPlays);
+      act(() => {
+        result.current.media.startEpisode({ episode: episodeA });
+      });
+      await waitForMetadata(episodeA.enclosureUrl);
+
+      expect(getAudioElement()).toBe(audioElement);
+      expect(audioElement.playbackRate).toBe(1.5);
+      expect(audioElement.defaultPlaybackRate).toBe(1.5);
+      expect(screen.getByRole('combobox')).toHaveValue('1½');
+      expect(result.current.media.playbackRate).toBe(1.5);
+    });
+
+    it('should play a video episode in a video element after an audio episode', async () => {
+      const { episodeA, result } = await renderPlayerWithTwoEpisodes();
+      const videoEpisode = {
+        ...createEpisode('episode-v'),
+        enclosureType: 'video/mp4',
+      };
+
+      act(() => {
+        result.current.media.startEpisode({ episode: episodeA });
+      });
+
+      const audioElement = await waitForMetadata(episodeA.enclosureUrl);
+
+      await startPlayback(audioElement, playStub.pendingPlays);
+
+      const playCallCount = playStub.play.mock.calls.length;
+      let playContextsAtReturn: Array<unknown> = [];
+
+      act(() => {
+        result.current.media.startEpisode({
+          episode: videoEpisode,
+          isVideo: true,
+        });
+        playContextsAtReturn = playStub.play.mock.contexts.slice(playCallCount);
+      });
+
+      const videoElement = document.querySelector('video');
+
+      expect(videoElement).toBeInstanceOf(HTMLVideoElement);
+      expect(document.querySelector('audio')).toBeNull();
+      expect(playContextsAtReturn).toEqual([videoElement]);
+    });
+
+    it('should pause at the end of an episode with no Play order, and keep the episode', async () => {
+      const { episodeA, result } = await renderPlayerWithTwoEpisodes();
+
+      act(() => {
+        result.current.media.startEpisode({ episode: episodeA });
+      });
+
+      const audioElement = await waitForMetadata(episodeA.enclosureUrl);
+
+      await startPlayback(audioElement, playStub.pendingPlays);
+
+      const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause');
+      const playCallCount = playStub.play.mock.calls.length;
+
+      expect(result.current.media.playOrder).toBeNull();
+
+      act(() => {
+        audioElement.dispatchEvent(new Event('ended'));
+      });
+
+      expect(pause).toHaveBeenCalled();
+      expect(playStub.play).toHaveBeenCalledTimes(playCallCount);
+      expect(result.current.media.isPaused).toBe(true);
+      expect(result.current.media.episodeIdentity).toBe(episodeA.identity);
+      expect(getAudioElement().src).toBe(episodeA.enclosureUrl);
+      expect(screen.getByLabelText('Play podcast')).toBeInTheDocument();
+    });
+
+    it('should do nothing when a start runs before hydration ends', async () => {
+      vi.mocked(usePathname).mockReturnValue('/');
+
+      const { result } = renderHook(() => useMediaContext(), {
+        wrapper: Providers,
+      });
+      let startBeforeHydration: StartEpisodePromise | undefined;
+
+      act(() => {
+        startBeforeHydration = result.current.startEpisode({
+          episode: createEpisode('episode-a'),
+        });
+      });
+
+      expect(await startBeforeHydration).toEqual({ status: 'ignored' });
+      expect(result.current.src).toBeNull();
+      expect(result.current.isStartInFlight).toBe(false);
+      expect(playStub.play).not.toHaveBeenCalled();
+    });
   });
 
   describe('styles', () => {
@@ -356,6 +1335,32 @@ describe('MediaPlayer', () => {
       it('should render size 2 unpinned', async () => {
         const element = await renderMediaPlayerFrame({ size: 2 });
         await expect(element).toMatchScreenshot('mediaPlayer-size-2.png');
+      });
+    });
+
+    describe('music', () => {
+      it('should render the track controls and no speed control of a song', async () => {
+        const element = await renderMediaPlayerFrame({
+          mediumKind: 'music',
+          size: 1,
+        });
+
+        expect(screen.getByRole('button', { name: 'Next song' })).toBeEnabled();
+        await expect(element).toMatchScreenshot('mediaPlayer-music.png');
+      });
+    });
+
+    describe('list link', () => {
+      it('should render the list link under the episode link of size 2', async () => {
+        const element = await renderMediaPlayerFrame({
+          playOrder: createListOrder({ isMusicList: true }),
+          size: 2,
+        });
+
+        expect(
+          screen.getByRole('link', { name: 'Go to Playlist' }),
+        ).toBeVisible();
+        await expect(element).toMatchScreenshot('mediaPlayer-list-link.png');
       });
     });
 
@@ -419,6 +1424,30 @@ describe('MediaPlayer', () => {
       it('should render size 2 unpinned', async () => {
         const element = await renderMediaPlayerFrame({ size: 2 });
         await expect(element).toMatchScreenshot('mediaPlayer-size-2-dark.png');
+      });
+
+      it('should render the track controls and no speed control of a song', async () => {
+        const element = await renderMediaPlayerFrame({
+          mediumKind: 'music',
+          size: 1,
+        });
+
+        expect(screen.getByRole('button', { name: 'Next song' })).toBeEnabled();
+        await expect(element).toMatchScreenshot('mediaPlayer-music-dark.png');
+      });
+
+      it('should render the list link under the episode link of size 2', async () => {
+        const element = await renderMediaPlayerFrame({
+          playOrder: createListOrder({ isMusicList: true }),
+          size: 2,
+        });
+
+        expect(
+          screen.getByRole('link', { name: 'Go to Playlist' }),
+        ).toBeVisible();
+        await expect(element).toMatchScreenshot(
+          'mediaPlayer-list-link-dark.png',
+        );
       });
 
       it('should render size 1 pinned to the bottom of a scroll container', async () => {

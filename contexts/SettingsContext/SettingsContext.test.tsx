@@ -672,6 +672,159 @@ describe('SettingsContext', () => {
       );
     });
 
+    it('should hydrate the author of a stored player state', async () => {
+      const firstRender = await renderHydratedSettingsContext();
+
+      await act(() =>
+        firstRender.result.current.setMediaPlayerSettings({
+          ...MEDIA_PLAYER_SETTINGS,
+          feedAuthor: 'Example Artist',
+        }),
+      );
+      firstRender.unmount();
+
+      const { result } = await renderHydratedSettingsContext();
+
+      expect(result.current.hydratedMediaPlayerSettings).toEqual({
+        ...MEDIA_PLAYER_SETTINGS,
+        feedAuthor: 'Example Artist',
+      });
+    });
+
+    it.each([
+      ['null', null],
+      ['a number', 7],
+    ])(
+      'should drop an author of %s, and keep the rest of the player state',
+      async (_, feedAuthor) => {
+        const database = await openDB(DATABASE_NAME, 7, {
+          upgrade(upgradeDatabase) {
+            UPGRADED_STORE_NAMES.forEach((storeName) => {
+              upgradeDatabase.createObjectStore(storeName);
+            });
+          },
+        });
+
+        await database.put(
+          'mediaPlayerSettings',
+          { ...MEDIA_PLAYER_SETTINGS, feedAuthor },
+          'mediaPlayerSettings',
+        );
+        database.close();
+
+        const { result } = await renderHydratedSettingsContext();
+
+        expect(result.current.hydratedMediaPlayerSettings).toEqual(
+          MEDIA_PLAYER_SETTINGS,
+        );
+        expect(result.current.hydratedMediaPlayerSettings).not.toHaveProperty(
+          'feedAuthor',
+        );
+      },
+    );
+
+    it('should hydrate the Play order of a stored player state', async () => {
+      const firstRender = await renderHydratedSettingsContext();
+
+      await act(() =>
+        firstRender.result.current.setMediaPlayerSettings({
+          ...MEDIA_PLAYER_SETTINGS,
+          mediumKind: 'music',
+          playOrder: { feedUrl: FEED_URL, kind: 'album' },
+        }),
+      );
+      firstRender.unmount();
+
+      const { result } = await renderHydratedSettingsContext();
+
+      expect(result.current.hydratedMediaPlayerSettings).toEqual({
+        ...MEDIA_PLAYER_SETTINGS,
+        mediumKind: 'music',
+        playOrder: { feedUrl: FEED_URL, kind: 'album' },
+      });
+    });
+
+    it('should hydrate the list order of a stored player state', async () => {
+      const listOrder = {
+        feedUrl: 'https://example.com/list.xml',
+        isMusicList: true,
+        kind: 'list',
+        pair: { feedGuid: 'feed-guid-1', itemGuid: 'item-1' },
+        position: 60,
+        revision: 'revision-1',
+      } as const;
+      const firstRender = await renderHydratedSettingsContext();
+
+      await act(() =>
+        firstRender.result.current.setMediaPlayerSettings({
+          ...MEDIA_PLAYER_SETTINGS,
+          playOrder: listOrder,
+        }),
+      );
+      firstRender.unmount();
+
+      const { result } = await renderHydratedSettingsContext();
+
+      expect(result.current.hydratedMediaPlayerSettings).toEqual({
+        ...MEDIA_PLAYER_SETTINGS,
+        playOrder: listOrder,
+      });
+    });
+
+    it.each([
+      ['null', null],
+      ['a string', 'album'],
+      ['an album order with no feed URL', { kind: 'album' }],
+      ['an album order with a numeric feed URL', { feedUrl: 7, kind: 'album' }],
+      [
+        'a form that this build does not know',
+        { feedUrl: FEED_URL, kind: 'queue', position: 3 },
+      ],
+      [
+        'a list order with no pair, revision, or music flag',
+        { feedUrl: FEED_URL, kind: 'list', position: 3 },
+      ],
+      [
+        'a list order with a position that is not a number',
+        {
+          feedUrl: FEED_URL,
+          isMusicList: false,
+          kind: 'list',
+          pair: { feedGuid: 'feed-guid-1' },
+          position: '3',
+          revision: 'revision-1',
+        },
+      ],
+    ])(
+      'should drop a Play order of %s, and keep the rest of the player state',
+      async (_, playOrder) => {
+        const database = await openDB(DATABASE_NAME, 7, {
+          upgrade(upgradeDatabase) {
+            UPGRADED_STORE_NAMES.forEach((storeName) => {
+              upgradeDatabase.createObjectStore(storeName);
+            });
+          },
+        });
+
+        await database.put(
+          'mediaPlayerSettings',
+          { ...MEDIA_PLAYER_SETTINGS, playOrder },
+          'mediaPlayerSettings',
+        );
+        database.close();
+
+        const { result } = await renderHydratedSettingsContext();
+
+        expect(result.current.hydratedMediaPlayerSettings).toEqual(
+          MEDIA_PLAYER_SETTINGS,
+        );
+        expect(result.current.hydratedMediaPlayerSettings).not.toHaveProperty(
+          'playOrder',
+        );
+        expect(captureMessage).not.toHaveBeenCalled();
+      },
+    );
+
     it('should drop a stored player state with numeric ids', async () => {
       const database = await openDB(DATABASE_NAME, 6, {
         upgrade(upgradeDatabase) {

@@ -654,6 +654,135 @@ describe('loadFeed', () => {
     });
   });
 
+  describe('albums with an RSS feed that the server cannot read', () => {
+    const BOT_CHALLENGE = {
+      kind: 'error',
+      reason: 'http_status',
+      status: 403,
+    } as const;
+
+    beforeEach(() => {
+      vi.mocked(safeFetchFeed).mockResolvedValue(BOT_CHALLENGE);
+    });
+
+    it('should give the songs of the album from Podcast Index, ask for 1,000 songs, and log the fallback with no feed URL', async () => {
+      const fetchSpy = stubPodcastIndex({
+        episodesByFeedId: async () =>
+          Response.json({
+            count: 2,
+            items: [
+              createPodcastIndexEpisodeJson('song-b'),
+              createPodcastIndexEpisodeJson('song-a'),
+            ],
+            status: 'true',
+          }),
+        podcastsByFeedUrl: createPodcastIndexFeedAnswer('music'),
+      });
+
+      const result = await loadShow(encodeBase64Url(FEED_URL));
+
+      expect(result).toMatchObject({
+        feed: { mediumKind: 'music', podcastIndexId: PODCAST_INDEX_FEED_ID },
+        kind: 'found',
+        source: 'podcastIndex',
+      });
+      expect(
+        result.kind === 'found'
+          ? result.episodes.map(({ identity }) => identity)
+          : [],
+      ).toEqual(['song-b', 'song-a']);
+      expect(getPodcastIndexEndpoints(fetchSpy)).toEqual([
+        'podcasts/byfeedurl',
+        'episodes/byfeedid',
+      ]);
+
+      const episodesCall = fetchSpy.mock.calls.find(([input]) =>
+        String(input).includes('episodes/byfeedid'),
+      );
+
+      expect(new URL(String(episodesCall?.[0])).searchParams.get('max')).toBe(
+        '1000',
+      );
+      expect(captureMessage).toHaveBeenCalledWith(
+        'album_rss_fallback_to_podcast_index',
+        expect.objectContaining({
+          extra: { loader: 'show', podcastIndexId: PODCAST_INDEX_FEED_ID },
+        }),
+      );
+      expectNoFeedValueInLogs(FEED_URL);
+    });
+
+    it('should give not-found when Podcast Index gives no songs of the album', async () => {
+      stubPodcastIndex({
+        episodesByFeedId: async () => new Response(null, { status: 500 }),
+        podcastsByFeedUrl: createPodcastIndexFeedAnswer('music'),
+      });
+
+      await expect(loadShow(encodeBase64Url(FEED_URL))).resolves.toEqual({
+        kind: 'not_found',
+      });
+    });
+
+    it('should give not-found with no episode request when Podcast Index does not know the feed as an album', async () => {
+      const fetchSpy = stubPodcastIndex({
+        podcastsByFeedUrl: createPodcastIndexFeedAnswer('musicL'),
+      });
+
+      await expect(loadShow(encodeBase64Url(FEED_URL))).resolves.toEqual({
+        kind: 'not_found',
+      });
+      expect(getPodcastIndexEndpoints(fetchSpy)).toEqual([
+        'podcasts/byfeedurl',
+      ]);
+    });
+
+    it('should give the song from Podcast Index, and log the fallback with no feed URL', async () => {
+      const fetchSpy = stubPodcastIndex({
+        episodeByGuid: async () =>
+          Response.json({
+            episode: createPodcastIndexEpisodeJson('song-a'),
+            status: 'true',
+          }),
+        podcastsByFeedUrl: createPodcastIndexFeedAnswer('music'),
+      });
+
+      const result = await loadEpisode(
+        encodeBase64Url(FEED_URL),
+        encodeBase64Url('song-a'),
+      );
+
+      expect(result).toMatchObject({
+        episode: { feedMediumKind: 'music', identity: 'song-a' },
+        feed: { mediumKind: 'music', podcastIndexId: PODCAST_INDEX_FEED_ID },
+        kind: 'found',
+        source: 'podcastIndex',
+      });
+      expect(getPodcastIndexEndpoints(fetchSpy)).toEqual([
+        'podcasts/byfeedurl',
+        'episodes/byguid',
+      ]);
+      expect(captureMessage).toHaveBeenCalledWith(
+        'album_rss_fallback_to_podcast_index',
+        expect.objectContaining({
+          extra: { loader: 'episode', podcastIndexId: PODCAST_INDEX_FEED_ID },
+        }),
+      );
+      expectNoFeedValueInLogs(FEED_URL, 'song-a');
+    });
+
+    it('should give not-found when Podcast Index does not know the song', async () => {
+      stubPodcastIndex({
+        episodeByGuid: async () =>
+          Response.json({ episode: [], status: 'true' }),
+        podcastsByFeedUrl: createPodcastIndexFeedAnswer('music'),
+      });
+
+      await expect(
+        loadEpisode(encodeBase64Url(FEED_URL), encodeBase64Url('song-a')),
+      ).resolves.toEqual({ kind: 'not_found' });
+    });
+  });
+
   describe('feed fields of an episode', () => {
     it('should give each episode of the show loader the medium kind and the author of its show from Podcast Index', async () => {
       stubPodcastIndex({

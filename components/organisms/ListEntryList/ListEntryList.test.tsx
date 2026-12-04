@@ -8,13 +8,18 @@ import {
   act,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
 } from '@testing-library/react';
-import type { ComponentProps } from 'react';
+import { type ComponentProps, type ReactNode, use, useEffect } from 'react';
 import { commands } from 'vitest/browser';
 
+import { PagePlayButton } from 'components/organisms/PagePlayButton';
+import { MediaProvider, useMediaContext } from 'contexts/MediaContext';
+import { PagePlayContext } from 'contexts/PagePlayContext';
+import { SettingsProvider, useSettingsContext } from 'contexts/SettingsContext';
 import { fetchListEntries } from 'rest/fetchListEntries';
 import type {
   ListEntryAnswer,
@@ -23,6 +28,11 @@ import type {
 } from 'types/ListEntry';
 
 import { ListEntryList } from './ListEntryList';
+
+vi.mock('@sentry/nextjs', () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+}));
 
 vi.mock('rest/fetchListEntries', () => ({ fetchListEntries: vi.fn() }));
 
@@ -109,8 +119,11 @@ function solidImage(color: string) {
   )}`;
 }
 
+const DATABASE_NAME = 'pod.monster';
+const LIST_TITLE = 'Example List';
 const REVISION = 'revision-1';
 const NEW_REVISION = 'revision-2';
+const LIST_FEED_URL = 'https://example.com/list.xml';
 const RETRY_TEXT = "Couldn't load this one. Press to try again.";
 const UNAVAILABLE_TEXT = 'Unavailable';
 
@@ -127,6 +140,10 @@ function createEpisodeAnswer(
 ): ListEntryAnswer {
   return {
     episode: {
+      // The player in these tests has no source on its media element, so a
+      // test sends no request for this file.
+      enclosureType: 'audio/mpeg',
+      enclosureUrl: `https://example.com/${episode.identity}.mp3`,
       episodeType: 'full',
       explicit: false,
       feedAuthor: 'Example Author',
@@ -177,6 +194,22 @@ const SHOW: ListEntryAnswer = {
 };
 const RETRY: ListEntryAnswer = { state: 'retry' };
 const UNAVAILABLE: ListEntryAnswer = { state: 'unavailable' };
+/** A song of an album that the list does not hold. */
+const OTHER_SONG: ListEntryEpisode = {
+  datePublished: Date.parse('2026-08-01T12:00:00.000Z') / 1000,
+  duration: 200,
+  enclosureType: 'audio/mpeg',
+  enclosureUrl: 'https://example.com/other-song.mp3',
+  episodeType: 'full',
+  explicit: false,
+  feedAuthor: 'Another Band',
+  feedImage: solidImage('#ef4444'),
+  feedMediumKind: 'music',
+  feedTitle: 'Another Album',
+  feedUrl: 'https://example.com/other-album.xml',
+  identity: 'other-song',
+  title: 'Other Song',
+};
 
 function renderListEntryList(
   props: Partial<ComponentProps<typeof ListEntryList>> = {},
@@ -187,6 +220,7 @@ function renderListEntryList(
   ) => (
     <QueryClientProvider client={queryClient}>
       <ListEntryList
+        feedUrl={LIST_FEED_URL}
         isMusicList={false}
         pairs={createPairs(5)}
         revision={REVISION}
@@ -199,6 +233,7 @@ function renderListEntryList(
   return {
     ...rendered,
     blocks: getWaitingBlocks(),
+    queryClient,
     rerenderList: (
       listProps: Partial<ComponentProps<typeof ListEntryList>>,
     ) => {
@@ -236,11 +271,12 @@ async function renderStates() {
   // page shows the answers from the cache, and the second page sends nothing.
   queryClient.setQueryData(['listEntries', REVISION, 0], firstPageAnswers);
 
-  // The frame holds six rows of 100 px, five gaps of 16 px, and its padding.
+  // The frame holds six rows of 96 px and its padding.
   const { container } = render(
     <QueryClientProvider client={queryClient}>
-      <div className="h-[728px] overflow-hidden p-6">
+      <div className="h-[624px] overflow-hidden p-6">
         <ListEntryList
+          feedUrl={LIST_FEED_URL}
           isMusicList={false}
           pairs={createPairs(26)}
           revision={REVISION}
@@ -266,11 +302,194 @@ async function renderStates() {
   return { frame, rows };
 }
 
+interface Player {
+  media: ReturnType<typeof useMediaContext>;
+  settings: ReturnType<typeof useSettingsContext>;
+}
+
+function PlayerProbe({ onChange }: { onChange: (player: Player) => void }) {
+  const media = useMediaContext();
+  const settings = useSettingsContext();
+
+  useEffect(() => {
+    onChange({ media, settings });
+  });
+
+  return null;
+}
+
+/** The media element of the player, with no source, so no file loads. */
+function AudioElement() {
+  const { audioRef } = useMediaContext();
+
+  return <audio ref={audioRef} />;
+}
+
+/**
+ * Calls the press handler of the Play button of the page. The control is
+ * never disabled, so a press while the button is disabled reaches the guard
+ * of the handler.
+ */
+function PagePlayProbe() {
+  const control = use(PagePlayContext);
+
+  if (control === undefined) {
+    return null;
+  }
+
+  const { onPress } = control;
+
+  return (
+    <button onClick={onPress} type="button">
+      Press the handler
+    </button>
+  );
+}
+
+/** The header of the list page: the Play button and a probe of its handler. */
+const PAGE_PLAY_HEADER = (
+  <>
+    <PagePlayButton title={LIST_TITLE} />
+    <PagePlayProbe />
+  </>
+);
+
+/** Deletes the saved player state, so an earlier test does not fill the player. */
+function deleteDatabase() {
+  return new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(DATABASE_NAME);
+
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+  });
+}
+
+/**
+ * Saves the player record of an earlier visit: episode 3, paused at position
+ * 26 of the list order. The next render of the player hydrates it, as after a
+ * reload.
+ */
+async function seedSavedListOrder() {
+  const seeded = renderHook(() => useSettingsContext(), {
+    wrapper: SettingsProvider,
+  });
+
+  await waitFor(() =>
+    expect(seeded.result.current.isDoneHydratingFromIdb).toBe(true),
+  );
+  await act(() =>
+    seeded.result.current.setMediaPlayerSettings({
+      chaptersUrl: null,
+      episodeIdentity: 'episode-3',
+      episodeImage: null,
+      episodeImageDimensions: null,
+      episodeTitle: 'Episode 3',
+      feedImage: null,
+      feedTitle: 'Example Show',
+      feedUrl: 'https://example.com/feed.xml',
+      isMuted: false,
+      isPaused: true,
+      isTranscriptVisibleAsSubtitle: true,
+      mediumKind: 'standard',
+      playOrder: {
+        feedUrl: LIST_FEED_URL,
+        isMusicList: false,
+        kind: 'list',
+        pair: createPairs(27)[26],
+        position: 26,
+        revision: REVISION,
+      },
+      playbackRate: 1,
+      size: 1,
+      src: 'https://example.com/episode-3.mp3',
+      srcType: 'audio/mpeg',
+      volume: 1,
+    }),
+  );
+  seeded.unmount();
+}
+
+/**
+ * Renders a list with the player and the Play button of the page. The cache
+ * holds the pages that the test gives, so the list sends no request. A page
+ * that the cache does not hold waits for its answer.
+ */
+async function renderListWithPlayer({
+  answers,
+  header,
+  isMusicList = false,
+  pairCount = answers?.length ?? 0,
+  secondPageAnswers,
+}: {
+  /** The answers of the first page. With none, the first page waits. */
+  answers?: Array<ListEntryAnswer>;
+  header?: ReactNode;
+  isMusicList?: boolean;
+  pairCount?: number;
+  /** The answers of the second page, from position 25. */
+  secondPageAnswers?: Array<ListEntryAnswer>;
+}) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  let latestPlayer: Player | undefined;
+
+  if (answers !== undefined) {
+    queryClient.setQueryData(['listEntries', REVISION, 0], answers);
+  }
+
+  if (secondPageAnswers !== undefined) {
+    queryClient.setQueryData(['listEntries', REVISION, 25], secondPageAnswers);
+  }
+
+  const rendered = render(
+    <QueryClientProvider client={queryClient}>
+      <SettingsProvider>
+        <MediaProvider>
+          <ListEntryList
+            feedUrl={LIST_FEED_URL}
+            header={header}
+            isMusicList={isMusicList}
+            pairs={createPairs(pairCount)}
+            revision={REVISION}
+          />
+          <AudioElement />
+          <PlayerProbe
+            onChange={(player) => {
+              latestPlayer = player;
+            }}
+          />
+        </MediaProvider>
+      </SettingsProvider>
+    </QueryClientProvider>,
+  );
+
+  const getPlayer = () => {
+    if (latestPlayer === undefined) {
+      throw new Error('The player did not render');
+    }
+
+    return latestPlayer;
+  };
+
+  await waitFor(() =>
+    expect(getPlayer().settings.isDoneHydratingFromIdb).toBe(true),
+  );
+  await waitForImages(rendered.container);
+
+  return { ...rendered, getPlayer, queryClient };
+}
+
 async function renderEmptyForScreenshot() {
   const { container } = render(
     <QueryClientProvider client={new QueryClient()}>
       <div className="p-6">
-        <ListEntryList isMusicList={false} pairs={[]} revision={REVISION} />
+        <ListEntryList
+          feedUrl={LIST_FEED_URL}
+          isMusicList={false}
+          pairs={[]}
+          revision={REVISION}
+        />
       </div>
     </QueryClientProvider>,
   );
@@ -305,7 +524,7 @@ describe('ListEntryList', () => {
       vi.useRealTimers();
     });
 
-    it('should show three episode rows, a dimmed row at position 2 with no control, and a show row that links to the show page', async () => {
+    it('should show three play rows, a dimmed row at position 2 with no control, and a show row that links to the show page', async () => {
       vi.mocked(fetchListEntries).mockResolvedValue([
         EPISODE_1,
         UNAVAILABLE,
@@ -320,16 +539,36 @@ describe('ListEntryList', () => {
 
       await answerBlock(block);
 
+      const [episode1Row, , episode3Row, , song2Row] = Array.from(
+        block.children,
+      ) as Array<HTMLElement>;
+
       expect(screen.getAllByRole('link')).toHaveLength(4);
-      expect(screen.getByRole('link', { name: /Episode 1/ })).toHaveAttribute(
+      expect(
+        within(episode1Row).getByRole('button', {
+          name: 'Episode 1, Example Author, Example Show',
+        }),
+      ).toBeInTheDocument();
+      expect(
+        within(episode1Row).getByRole('link', { name: 'Go to Episode' }),
+      ).toHaveAttribute(
         'href',
         '/feeds/aHR0cHM6Ly9leGFtcGxlLmNvbS9mZWVkLnhtbA/episodes/ZXBpc29kZS0x',
       );
-      expect(screen.getByRole('link', { name: /Episode 3/ })).toHaveAttribute(
+      expect(
+        within(episode3Row).getByRole('link', { name: 'Go to Episode' }),
+      ).toHaveAttribute(
         'href',
         '/feeds/aHR0cHM6Ly9leGFtcGxlLmNvbS9mZWVkLnhtbA/episodes/ZXBpc29kZS0z',
       );
-      expect(screen.getByRole('link', { name: /Song 2/ })).toHaveAttribute(
+      expect(
+        within(song2Row).getByRole('button', {
+          name: 'Song 2, The Tidewater Band, Low Tide Songs',
+        }),
+      ).toBeInTheDocument();
+      expect(
+        within(song2Row).getByRole('link', { name: 'Go to Song' }),
+      ).toHaveAttribute(
         'href',
         '/feeds/aHR0cHM6Ly9leGFtcGxlLmNvbS9hbGJ1bS54bWw/episodes/c29uZy0y',
       );
@@ -461,10 +700,12 @@ describe('ListEntryList', () => {
     });
 
     describe('headings', () => {
-      it('should show the heading "Songs" for a musicL list', () => {
+      it('should show no heading for a musicL list', () => {
         renderListEntryList({ isMusicList: true });
 
-        expect(screen.getByRole('heading', { name: 'Songs' })).toBeVisible();
+        expect(
+          screen.queryByRole('heading', { level: 4 }),
+        ).not.toBeInTheDocument();
       });
 
       it('should show the heading "Episodes" for a podcastL list', () => {
@@ -508,7 +749,9 @@ describe('ListEntryList', () => {
         expect(
           screen.getByRole('link', { name: 'Example Show 2' }),
         ).toBeVisible();
-        expect(screen.queryByRole('button')).not.toBeInTheDocument();
+        expect(
+          screen.queryByRole('button', { name: RETRY_TEXT }),
+        ).not.toBeInTheDocument();
       });
 
       it('should disable each retry row of the page while its request runs, and send no request at a second press', async () => {
@@ -659,10 +902,424 @@ describe('ListEntryList', () => {
       expect(retryRow).toHaveFocus();
     });
 
+    it('should put its pairs into the source of a Play order, so a start sends no request for the list', () => {
+      const pairs = createPairs(3);
+      const { queryClient } = renderListEntryList({
+        isMusicList: true,
+        pairs,
+      });
+
+      expect(
+        queryClient.getQueryData(['playOrderSource', LIST_FEED_URL]),
+      ).toEqual({
+        entries: pairs,
+        isMusicList: true,
+        kind: 'list',
+        revision: REVISION,
+      });
+    });
+
+    it('should keep the source of the list in the cache for the same revision, and replace it for a new revision', () => {
+      const queryKey = ['playOrderSource', LIST_FEED_URL];
+      const { queryClient, rerenderList } = renderListEntryList();
+      const cachedSource = queryClient.getQueryData(queryKey);
+
+      expect(cachedSource).toHaveProperty('revision', REVISION);
+
+      rerenderList({ pairs: createPairs(5) });
+
+      expect(queryClient.getQueryData(queryKey)).toBe(cachedSource);
+
+      rerenderList({ pairs: createPairs(4, 'new'), revision: NEW_REVISION });
+
+      expect(queryClient.getQueryData(queryKey)).toEqual({
+        entries: createPairs(4, 'new'),
+        isMusicList: false,
+        kind: 'list',
+        revision: NEW_REVISION,
+      });
+    });
+
     it('should add a custom className to the root', () => {
       const { container } = renderListEntryList({ className: 'custom-class' });
 
       expect(container.firstElementChild).toHaveClass('custom-class');
+    });
+  });
+
+  describe('play rows', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('should start the episode of an entry of a podcastL list at a tap, and keep the address', async () => {
+      const play = vi
+        .spyOn(HTMLMediaElement.prototype, 'play')
+        .mockResolvedValue(undefined);
+      const { getPlayer } = await renderListWithPlayer({
+        answers: [EPISODE_1, SONG_2],
+      });
+      const address = window.location.href;
+
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', {
+            name: 'Episode 1, Example Author, Example Show',
+          }),
+        );
+      });
+
+      expect(getPlayer().media).toMatchObject({
+        episodeIdentity: 'episode-1',
+        feedUrl: 'https://example.com/feed.xml',
+        isPaused: false,
+        src: 'https://example.com/episode-1.mp3',
+      });
+      expect(play).toHaveBeenCalledOnce();
+      expect(window.location.href).toBe(address);
+    });
+
+    it('should give a song the list order at the position of its row, not the album order', async () => {
+      vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+
+      const { getPlayer } = await renderListWithPlayer({
+        answers: [EPISODE_1, SONG_2],
+      });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /^Song 2/ }));
+      });
+
+      expect(getPlayer().media).toMatchObject({
+        episodeIdentity: 'song-2',
+        playOrder: {
+          feedUrl: LIST_FEED_URL,
+          isMusicList: false,
+          kind: 'list',
+          pair: createPairs(2)[1],
+          position: 1,
+          revision: REVISION,
+        },
+      });
+    });
+
+    it('should give each entry of a musicL list the info link "Go to Song"', async () => {
+      await renderListWithPlayer({
+        answers: [EPISODE_1, SONG_2],
+        isMusicList: true,
+      });
+
+      expect(screen.getAllByRole('link', { name: 'Go to Song' })).toHaveLength(
+        2,
+      );
+      expect(
+        screen.queryByRole('link', { name: 'Go to Episode' }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('should make an entry with no playable file a link to the episode page, with no button', async () => {
+      await renderListWithPlayer({
+        answers: [
+          createEpisodeAnswer({
+            datePublished: Date.parse('2026-10-10T12:00:00.000Z') / 1000,
+            duration: 3600,
+            enclosureUrl: undefined,
+            identity: 'episode-1',
+            title: 'Episode 1',
+          }),
+        ],
+      });
+
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /Episode 1/ })).toHaveAttribute(
+        'href',
+        '/feeds/aHR0cHM6Ly9leGFtcGxlLmNvbS9mZWVkLnhtbA/episodes/ZXBpc29kZS0x',
+      );
+    });
+  });
+
+  describe('Play button of the page', () => {
+    beforeEach(async () => {
+      await deleteDatabase();
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('should start the first playable entry with the list order at its position, while a song of another album is in the player', async () => {
+      const play = vi
+        .spyOn(HTMLMediaElement.prototype, 'play')
+        .mockResolvedValue(undefined);
+      const { getPlayer } = await renderListWithPlayer({
+        answers: [EPISODE_1, SONG_2],
+        header: PAGE_PLAY_HEADER,
+      });
+
+      await act(async () => {
+        await getPlayer().media.startEpisode({ episode: OTHER_SONG });
+      });
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: `Play "${LIST_TITLE}"` }),
+        );
+      });
+
+      expect(getPlayer().media).toMatchObject({
+        episodeIdentity: 'episode-1',
+        isPaused: false,
+        playOrder: {
+          feedUrl: LIST_FEED_URL,
+          kind: 'list',
+          pair: createPairs(2)[0],
+          position: 0,
+          revision: REVISION,
+        },
+      });
+      expect(play).toHaveBeenCalledTimes(2);
+      expect(
+        screen.getByRole('button', { name: `Pause "${LIST_TITLE}"` }),
+      ).toBeEnabled();
+    });
+
+    it('should start the second entry when the first entry is a show', async () => {
+      vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+
+      const { getPlayer } = await renderListWithPlayer({
+        answers: [SHOW, EPISODE_1],
+        header: PAGE_PLAY_HEADER,
+      });
+
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: `Play "${LIST_TITLE}"` }),
+        );
+      });
+
+      expect(getPlayer().media).toMatchObject({
+        episodeIdentity: 'episode-1',
+        playOrder: { kind: 'list', position: 1 },
+      });
+    });
+
+    it('should be disabled and read "Loading" before the first page answers, and be enabled after it answers', async () => {
+      const { queryClient } = await renderListWithPlayer({
+        header: PAGE_PLAY_HEADER,
+        pairCount: 2,
+      });
+
+      expect(screen.getByRole('button', { name: 'Loading' })).toBeDisabled();
+
+      act(() => {
+        queryClient.setQueryData(
+          ['listEntries', REVISION, 0],
+          [SHOW, EPISODE_1],
+        );
+      });
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: `Play "${LIST_TITLE}"` }),
+        ).toBeEnabled(),
+      );
+    });
+
+    it('should wait for the first page, and start nothing, when a later page answers first', async () => {
+      const play = vi
+        .spyOn(HTMLMediaElement.prototype, 'play')
+        .mockResolvedValue(undefined);
+      const { getPlayer } = await renderListWithPlayer({
+        header: PAGE_PLAY_HEADER,
+        pairCount: 26,
+        secondPageAnswers: [EPISODE_3],
+      });
+
+      expect(screen.getByText('Episode 3')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Loading' })).toBeDisabled();
+
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Press the handler' }),
+        );
+      });
+
+      expect(play).not.toHaveBeenCalled();
+      expect(getPlayer().media.episodeIdentity).toBeNull();
+    });
+
+    it('should be disabled, read "Loading", and start nothing at a press while a start is in flight', async () => {
+      const play = vi
+        .spyOn(HTMLMediaElement.prototype, 'play')
+        .mockReturnValue(new Promise(() => {}));
+      const { getPlayer } = await renderListWithPlayer({
+        answers: [EPISODE_1, SONG_2],
+        header: PAGE_PLAY_HEADER,
+      });
+
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: `Play "${LIST_TITLE}"` }),
+        );
+      });
+
+      const loadingButton = screen.getByRole('button', { name: 'Loading' });
+
+      expect(loadingButton).toBeDisabled();
+
+      await act(async () => {
+        fireEvent.click(loadingButton);
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Press the handler' }),
+        );
+      });
+
+      expect(play).toHaveBeenCalledOnce();
+      expect(getPlayer().media).toMatchObject({
+        episodeIdentity: 'episode-1',
+        isStartInFlight: true,
+        playOrder: { kind: 'list', position: 0 },
+      });
+    });
+
+    it('should pause and continue the row at the position of the order, not an earlier row of the same episode', async () => {
+      const play = vi
+        .spyOn(HTMLMediaElement.prototype, 'play')
+        .mockResolvedValue(undefined);
+      const { getPlayer } = await renderListWithPlayer({
+        answers: [EPISODE_1, SONG_2, EPISODE_1],
+        header: PAGE_PLAY_HEADER,
+      });
+      const [, laterEpisode1Row] = screen.getAllByRole('button', {
+        name: /^Episode 1,/,
+      });
+
+      await act(async () => {
+        fireEvent.click(laterEpisode1Row);
+      });
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: `Pause "${LIST_TITLE}"` }),
+        );
+      });
+
+      expect(getPlayer().media).toMatchObject({
+        isPaused: true,
+        playOrder: { kind: 'list', position: 2 },
+      });
+
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: `Play "${LIST_TITLE}"` }),
+        );
+      });
+
+      expect(getPlayer().media).toMatchObject({
+        episodeIdentity: 'episode-1',
+        isPaused: false,
+        playOrder: { kind: 'list', position: 2 },
+      });
+      expect(play).toHaveBeenCalledTimes(2);
+    });
+
+    it('should be disabled after a reload, with the state of the player, while the page of the row of the order has no answer, and start nothing at a press', async () => {
+      const play = vi
+        .spyOn(HTMLMediaElement.prototype, 'play')
+        .mockResolvedValue(undefined);
+
+      // The request for the page of the row of the order never answers.
+      vi.mocked(fetchListEntries).mockReturnValue(new Promise(() => {}));
+      await seedSavedListOrder();
+
+      const { getPlayer } = await renderListWithPlayer({
+        answers: [EPISODE_1, ...Array.from({ length: 24 }, () => UNAVAILABLE)],
+        header: PAGE_PLAY_HEADER,
+        pairCount: 27,
+      });
+
+      expect(getPlayer().media).toMatchObject({
+        episodeIdentity: 'episode-3',
+        isPaused: true,
+        playOrder: { kind: 'list', position: 26 },
+      });
+      expect(
+        screen.getByRole('button', { name: `Play "${LIST_TITLE}"` }),
+      ).toBeDisabled();
+
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Press the handler' }),
+        );
+      });
+
+      expect(play).not.toHaveBeenCalled();
+      expect(getPlayer().media).toMatchObject({
+        episodeIdentity: 'episode-3',
+        isPaused: true,
+        playOrder: { kind: 'list', position: 26 },
+      });
+    });
+
+    it('should ask for the page of the row of the order one time with no scroll after a reload, and continue that row when the page answers', async () => {
+      const play = vi
+        .spyOn(HTMLMediaElement.prototype, 'play')
+        .mockResolvedValue(undefined);
+
+      vi.mocked(fetchListEntries).mockResolvedValue([UNAVAILABLE, EPISODE_3]);
+      await seedSavedListOrder();
+
+      const { getPlayer } = await renderListWithPlayer({
+        answers: [EPISODE_1, ...Array.from({ length: 24 }, () => UNAVAILABLE)],
+        header: PAGE_PLAY_HEADER,
+        pairCount: 27,
+      });
+      const playButton = await screen.findByRole('button', {
+        name: `Play "${LIST_TITLE}"`,
+      });
+
+      await waitFor(() => expect(playButton).toBeEnabled());
+
+      expect(fetchListEntries).toHaveBeenCalledOnce();
+      expect(fetchListEntries).toHaveBeenCalledWith(createPairs(27).slice(25));
+      expect(screen.getByText('Episode 3')).toBeVisible();
+
+      await act(async () => {
+        fireEvent.click(playButton);
+      });
+
+      expect(getPlayer().media).toMatchObject({
+        episodeIdentity: 'episode-3',
+        isPaused: false,
+        playOrder: { kind: 'list', position: 26 },
+      });
+      expect(play).toHaveBeenCalledOnce();
+      expect(fetchListEntries).toHaveBeenCalledOnce();
+      expect(
+        screen.getByRole('button', { name: `Pause "${LIST_TITLE}"` }),
+      ).toBeEnabled();
+    });
+
+    it('should ask for no page with no scroll while the player holds no list order of the page', async () => {
+      await renderListWithPlayer({
+        answers: [EPISODE_1, ...Array.from({ length: 24 }, () => UNAVAILABLE)],
+        header: PAGE_PLAY_HEADER,
+        pairCount: 27,
+      });
+
+      expect(
+        screen.getByRole('button', { name: `Play "${LIST_TITLE}"` }),
+      ).toBeEnabled();
+      expect(fetchListEntries).not.toHaveBeenCalled();
+    });
+
+    it('should be disabled when no entry of the first page can play', async () => {
+      await renderListWithPlayer({
+        answers: [SHOW, UNAVAILABLE, RETRY],
+        header: PAGE_PLAY_HEADER,
+      });
+
+      expect(
+        screen.getByRole('button', { name: `Play "${LIST_TITLE}"` }),
+      ).toBeDisabled();
     });
   });
 
@@ -672,7 +1329,7 @@ describe('ListEntryList', () => {
 
       expect(rows).toHaveLength(6);
       rows.forEach((row) => {
-        expect(row.getBoundingClientRect().height).toBe(100);
+        expect(row.getBoundingClientRect().height).toBe(96);
         expect(row).toHaveStyle({ contentVisibility: 'auto' });
       });
     });

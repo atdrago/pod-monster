@@ -15,10 +15,12 @@ import {
 
 import type { DBSchema, IDBPDatabase, StoreNames } from 'idb';
 
+import type { PlayOrder } from 'types/PlayOrder';
 import { isMediumKind, type MediumKind } from 'utils/mediumKind';
 import { normalizeFeedUrl } from 'utils/normalizeFeedUrl';
 import type { EpisodeReference } from 'utils/paths';
 import type { PlaybackRate } from 'utils/playbackRates';
+import { isPlayOrder } from 'utils/playOrder';
 
 interface EpisodeSettingsItem {
   currentTime: number;
@@ -33,6 +35,12 @@ type MediaPlayerSettings = {
   episodeImage: string | null;
   episodeImageDimensions: { height: number; width: number } | null;
   episodeTitle: string | null;
+  /**
+   * The author of the show of the episode, which the Media Session shows as
+   * the artist of a song (R42). The record holds no field for no author, and
+   * a record from an older build has none.
+   */
+  feedAuthor?: string;
   feedImage: string | null;
   feedTitle: string | null;
   feedUrl: string | null;
@@ -45,6 +53,11 @@ type MediaPlayerSettings = {
    */
   mediumKind?: MediumKind;
   playbackRate: PlaybackRate;
+  /**
+   * The Play order of the episode (KTD15). The record holds no field for no
+   * order, and a record from an older build has none.
+   */
+  playOrder?: PlayOrder;
   size: 1 | 2;
   src: string | null;
   srcType: string | null;
@@ -153,9 +166,9 @@ const isHydratedMediaPlayerSettings = (
   typeof value.episodeIdentity === 'string';
 
 /**
- * The guard does not check the medium kind. A newer build can save a kind
- * that this build does not know, so the read drops that kind and keeps the
- * rest of the record.
+ * The guard does not check the author, the medium kind, or the Play order. A
+ * newer build can save a value that this build does not know, so the read
+ * drops that value and keeps the rest of the record.
  */
 const toHydratedMediaPlayerSettings = (
   value: unknown,
@@ -164,9 +177,14 @@ const toHydratedMediaPlayerSettings = (
     return undefined;
   }
 
-  const { mediumKind, ...settings } = value;
+  const { feedAuthor, mediumKind, playOrder, ...settings } = value;
 
-  return isMediumKind(mediumKind) ? { ...settings, mediumKind } : settings;
+  return {
+    ...settings,
+    ...(typeof feedAuthor === 'string' ? { feedAuthor } : {}),
+    ...(isMediumKind(mediumKind) ? { mediumKind } : {}),
+    ...(isPlayOrder(playOrder) ? { playOrder } : {}),
+  };
 };
 
 /**

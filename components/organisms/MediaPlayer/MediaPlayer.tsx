@@ -28,12 +28,19 @@ import {
   useMediaContext,
 } from 'contexts/MediaContext';
 import { useIsMobileDevice } from 'hooks/useIsMobileDevice';
+import NextIcon from 'icons/next2.svg';
+import PreviousIcon from 'icons/previous2.svg';
 import SpinnerIcon from 'icons/spinner11.svg';
 import StopIcon from 'icons/stop.svg';
 import { bufferedTimeRangesToTuples } from 'utils/bufferedTimeRangesToTuples';
-import { getEpisodeWords } from 'utils/mediumWords';
-import { getEpisodePath } from 'utils/paths';
+import {
+  getEpisodeWords,
+  getListLinkText,
+  TRACK_CONTROL_WORDS,
+} from 'utils/mediumWords';
+import { getEpisodePath, getPodcastPath } from 'utils/paths';
 import { playbackRates, type PlaybackRate } from 'utils/playbackRates';
+import { transportPairOf } from 'utils/playOrder';
 
 interface MediaPlayerProps {
   className?: string;
@@ -110,21 +117,29 @@ export const MediaPlayer: FunctionComponent<MediaPlayerProps> = ({
     feedImage,
     feedTitle,
     feedUrl,
+    handleMediaEnded,
+    handleMediaError,
     isLoadingAtCurrentTime,
     isMuted,
+    isNextEnabled,
     isPaused,
+    isPreviousEnabled,
+    isStartInFlight,
     mediaPlayerCurrentTime,
     mediumKind,
+    next,
     pause,
+    playOrder,
     playPause,
     playbackRate,
+    previous,
     resetMediaContext,
     seekBackward,
     seekForward,
-    setDidError,
     setDuration,
     setIsMuted,
     setIsPaused,
+    setIsStartInFlight,
     setMediaPlayerCurrentTime,
     setPlaybackRate,
     setProgressEventBufferedTuples,
@@ -144,12 +159,38 @@ export const MediaPlayer: FunctionComponent<MediaPlayerProps> = ({
   const playerArtwork = currentChapter?.img || episodeImage || feedImage;
   const { loadFailureText, pauseLabel, playLabel } =
     getEpisodeWords(mediumKind);
+  const isTrackPair = transportPairOf(mediumKind) === 'track';
+  // A music episode plays at 1x and has no speed control. The saved rate stays
+  // for each other episode (R38).
+  const isMusicEpisode = mediumKind === 'music';
 
   const isMobileDevice = useIsMobileDevice();
 
-  const handleError: ReactEventHandler<HTMLMediaElement> = async () => {
-    pause();
-    setDidError(true);
+  const handleEnded: ReactEventHandler<HTMLMediaElement> = (event) => {
+    handleMediaEnded(event.currentTarget);
+  };
+
+  /**
+   * A new file in the element fires `abort` for the last file, and the
+   * element reports the time 0 before the new file loads. Thus, while a start
+   * is in flight, the player does not pause at `abort`, and it does not take
+   * that 0 as the position of the new episode (KTD14).
+   */
+  const handleAbort = () => {
+    if (!isStartInFlight) {
+      pause();
+    }
+  };
+
+  const handleCurrentTimeChange = (nextCurrentTime: number) => {
+    if (!isStartInFlight) {
+      setMediaPlayerCurrentTime(nextCurrentTime);
+    }
+  };
+
+  const handlePlaying = () => {
+    setIsPaused(false);
+    setIsStartInFlight(false);
   };
 
   const handleLoadedData: ReactEventHandler<HTMLMediaElement> = async (
@@ -237,6 +278,13 @@ export const MediaPlayer: FunctionComponent<MediaPlayerProps> = ({
   // canonical path. Thus, an exact match finds the page of the episode.
   const isPlayingEpisodeOfCurrentPage =
     episodePath !== null && pathname === episodePath;
+  // The same rule finds the list page of the list order. The player shows no
+  // link to the page that is open (R50).
+  const listLink =
+    playOrder?.kind === 'list'
+      ? { href: getPodcastPath(playOrder), text: getListLinkText(playOrder) }
+      : null;
+  const isListLinkVisible = listLink !== null && pathname !== listLink.href;
 
   const animationProperties = {
     animate: {
@@ -301,29 +349,51 @@ export const MediaPlayer: FunctionComponent<MediaPlayerProps> = ({
             <AnimatePresence>
               {size === 2 && (
                 <Stack as={m.div} space="small" {...animationProperties}>
-                  {episodeTitle ? (
-                    <Typography
-                      as="h4"
-                      size="headingSmaller"
-                      textAlign="center"
-                      whitespace="ellipsis"
-                      className="font-bold"
-                    >
-                      {episodePath !== null &&
-                      !isPlayingEpisodeOfCurrentPage ? (
-                        <Link
-                          className="underline"
-                          href={episodePath}
-                          onClick={() => {
-                            setSize(1);
-                          }}
+                  {episodeTitle || isListLinkVisible ? (
+                    <Stack space="xsmall">
+                      {episodeTitle ? (
+                        <Typography
+                          as="h4"
+                          size="headingSmaller"
+                          textAlign="center"
+                          whitespace="ellipsis"
+                          className="font-bold"
                         >
-                          {episodeTitle}
-                        </Link>
-                      ) : (
-                        episodeTitle
-                      )}
-                    </Typography>
+                          {episodePath !== null &&
+                          !isPlayingEpisodeOfCurrentPage ? (
+                            <Link
+                              className="underline"
+                              href={episodePath}
+                              onClick={() => {
+                                setSize(1);
+                              }}
+                            >
+                              {episodeTitle}
+                            </Link>
+                          ) : (
+                            episodeTitle
+                          )}
+                        </Typography>
+                      ) : null}
+                      {isListLinkVisible ? (
+                        <Typography
+                          as="p"
+                          size="paragraph"
+                          textAlign="center"
+                          whitespace="ellipsis"
+                        >
+                          <Link
+                            className="underline"
+                            href={listLink.href}
+                            onClick={() => {
+                              setSize(1);
+                            }}
+                          >
+                            {listLink.text}
+                          </Link>
+                        </Typography>
+                      ) : null}
+                    </Stack>
                   ) : null}
                   {currentChapter && currentChapter.title && (
                     <Typography
@@ -370,22 +440,22 @@ export const MediaPlayer: FunctionComponent<MediaPlayerProps> = ({
               currentTime={mediaPlayerCurrentTime}
               isTitleVisible={!!feedTitle}
               isVideoVisible={size === 2}
-              onCurrentTimeChange={setMediaPlayerCurrentTime}
-              onAbort={pause}
-              onEnded={pause}
-              onError={handleError}
+              onCurrentTimeChange={handleCurrentTimeChange}
+              onAbort={handleAbort}
+              onEnded={handleEnded}
+              onError={handleMediaError}
               onLoadedData={handleLoadedData}
               onLoadedMetadata={handleLoadedData}
               onPause={() => setIsPaused(true)}
               onPlay={() => setIsPaused(false)}
-              onPlaying={() => setIsPaused(false)}
+              onPlaying={handlePlaying}
               onVolumeChange={(event) => setVolume(event.currentTarget.volume)}
               onProgress={(event) => {
                 setProgressEventBufferedTuples(
                   bufferedTimeRangesToTuples(event.currentTarget.buffered),
                 );
               }}
-              playbackRate={playbackRate}
+              playbackRate={isMusicEpisode ? 1 : playbackRate}
               poster={playerArtwork ?? undefined}
               src={src}
               srcType={srcType ?? undefined}
@@ -438,18 +508,33 @@ export const MediaPlayer: FunctionComponent<MediaPlayerProps> = ({
                 space="small"
                 className="col-start-3"
               >
-                <IconButton
-                  background="circle"
-                  label={'Rewind 15 seconds'}
-                  onClick={() =>
-                    seekBackward({ seekOffset: DEFAULT_SEEK_BACKWARD_OFFSET })
-                  }
-                  size={'small'}
-                >
-                  <Icon size={'small'} orientation="reverse">
-                    <SpinnerIcon />
-                  </Icon>
-                </IconButton>
+                {isTrackPair ? (
+                  <IconButton
+                    background="circle"
+                    className="disabled:cursor-default disabled:opacity-50"
+                    disabled={!isPreviousEnabled}
+                    label={TRACK_CONTROL_WORDS.previousLabel}
+                    onClick={previous}
+                    size={'small'}
+                  >
+                    <Icon size={'small'}>
+                      <PreviousIcon />
+                    </Icon>
+                  </IconButton>
+                ) : (
+                  <IconButton
+                    background="circle"
+                    label={'Rewind 15 seconds'}
+                    onClick={() =>
+                      seekBackward({ seekOffset: DEFAULT_SEEK_BACKWARD_OFFSET })
+                    }
+                    size={'small'}
+                  >
+                    <Icon size={'small'} orientation="reverse">
+                      <SpinnerIcon />
+                    </Icon>
+                  </IconButton>
+                )}
                 <IconButton
                   background="circle"
                   label={isPaused ? playLabel : pauseLabel}
@@ -462,43 +547,61 @@ export const MediaPlayer: FunctionComponent<MediaPlayerProps> = ({
                     isLoading={isLoadingAtCurrentTime}
                   />
                 </IconButton>
-                <IconButton
-                  background="circle"
-                  label={'Skip 30 seconds'}
-                  onClick={() =>
-                    seekForward({ seekOffset: DEFAULT_SEEK_FORWARD_OFFSET })
-                  }
-                  size={'small'}
-                >
-                  <Icon size={'small'}>
-                    <SpinnerIcon />
-                  </Icon>
-                </IconButton>
-              </Stack>
-              <div className="mx-2">
-                <SelectField
-                  value={rateDecimalToFraction(playbackRate)}
-                  label={`${rateDecimalToFraction(playbackRate)}x`}
-                  onChange={(event) => {
-                    const nextPlaybackRate = fractionToPlaybackRate(
-                      event.currentTarget.value,
-                    );
-
-                    if (nextPlaybackRate) {
-                      setPlaybackRate(nextPlaybackRate);
+                {isTrackPair ? (
+                  <IconButton
+                    background="circle"
+                    className="disabled:cursor-default disabled:opacity-50"
+                    disabled={!isNextEnabled}
+                    label={TRACK_CONTROL_WORDS.nextLabel}
+                    onClick={next}
+                    size={'small'}
+                  >
+                    <Icon size={'small'}>
+                      <NextIcon />
+                    </Icon>
+                  </IconButton>
+                ) : (
+                  <IconButton
+                    background="circle"
+                    label={'Skip 30 seconds'}
+                    onClick={() =>
+                      seekForward({ seekOffset: DEFAULT_SEEK_FORWARD_OFFSET })
                     }
-                  }}
-                >
-                  {playbackRates.map((rate) => {
-                    return (
-                      <option key={rate} value={rateDecimalToFraction(rate)}>
-                        {rateDecimalToFraction(rate)}
-                      </option>
-                    );
-                  })}
-                </SelectField>
-              </div>
+                    size={'small'}
+                  >
+                    <Icon size={'small'}>
+                      <SpinnerIcon />
+                    </Icon>
+                  </IconButton>
+                )}
+              </Stack>
+              {isMusicEpisode ? null : (
+                <div className="mx-2">
+                  <SelectField
+                    value={rateDecimalToFraction(playbackRate)}
+                    label={`${rateDecimalToFraction(playbackRate)}x`}
+                    onChange={(event) => {
+                      const nextPlaybackRate = fractionToPlaybackRate(
+                        event.currentTarget.value,
+                      );
+
+                      if (nextPlaybackRate) {
+                        setPlaybackRate(nextPlaybackRate);
+                      }
+                    }}
+                  >
+                    {playbackRates.map((rate) => {
+                      return (
+                        <option key={rate} value={rateDecimalToFraction(rate)}>
+                          {rateDecimalToFraction(rate)}
+                        </option>
+                      );
+                    })}
+                  </SelectField>
+                </div>
+              )}
               <SizeField
+                className="col-start-5"
                 label="Player size"
                 value={size}
                 step={1}

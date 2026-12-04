@@ -29,6 +29,9 @@ const EPISODE_REFERENCE = {
   episodeIdentity: EPISODE.identity,
   feedUrl: EPISODE.feedUrl,
 };
+// The song has the identity and the feed URL of `EPISODE`, so it shares the
+// saved position of `EPISODE_REFERENCE`.
+const SONG: PodcastEpisode = { ...EPISODE, feedMediumKind: 'music' };
 
 function deleteDatabase() {
   return new Promise<void>((resolve, reject) => {
@@ -200,6 +203,39 @@ describe('usePlayEpisodeAt', () => {
     expect(result.current.media.isPaused).toBe(true);
   });
 
+  it('should start a finished episode that is not in the player at 0', async () => {
+    await seedSettings({ currentTime: 3599.5 });
+
+    const { result } = await renderHydratedPlayEpisodeAt();
+
+    await act(() => result.current.playEpisodeAt());
+
+    expect(result.current.media.episodeIdentity).toBe(EPISODE.identity);
+    expect(result.current.media.currentTime).toBe(0);
+    expect(result.current.media.mediaPlayerCurrentTime).toBe(0);
+    expect(result.current.media.isPaused).toBe(false);
+  });
+
+  it('should resume an episode 2 seconds before its saved duration at its saved position', async () => {
+    await seedSettings({ currentTime: 3598 });
+
+    const { result } = await renderHydratedPlayEpisodeAt();
+
+    await act(() => result.current.playEpisodeAt());
+
+    expect(result.current.media.currentTime).toBe(3598);
+  });
+
+  it('should start a finished episode at a given time', async () => {
+    await seedSettings({ currentTime: 3599.5 });
+
+    const { result } = await renderHydratedPlayEpisodeAt();
+
+    await act(() => result.current.playEpisodeAt(754));
+
+    expect(result.current.media.currentTime).toBe(754);
+  });
+
   it('should start an episode with no saved position at 0', async () => {
     const { result } = await renderHydratedPlayEpisodeAt();
 
@@ -300,6 +336,68 @@ describe('usePlayEpisodeAt', () => {
 
     expect(result.current.media.episodeIdentity).toBe(EPISODE.identity);
     expect(result.current.media.duration).toBe(3600);
+  });
+
+  it('should load the file again and play it after an error', async () => {
+    await seedSettings({ currentTime: 300, isInThePlayer: true });
+
+    const { result } = await renderHydratedPlayEpisodeAt();
+    const audioElement = attachAudioElement(result.current.media, 300);
+    const load = vi.spyOn(audioElement, 'load');
+
+    act(() => result.current.media.setDidError(true));
+    await act(() => result.current.playEpisodeAt());
+
+    expect(load).toHaveBeenCalledOnce();
+    expect(audioElement.play).toHaveBeenCalledOnce();
+    expect(load.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(audioElement.play).mock.invocationCallOrder[0],
+    );
+    expect(result.current.media.didError).toBe(false);
+    expect(result.current.media.isPaused).toBe(false);
+  });
+
+  it('should start a song that is not in the player at 0, not at its saved position', async () => {
+    await seedSettings({ currentTime: 90 });
+
+    const { result } = await renderHydratedPlayEpisodeAt(SONG);
+
+    await act(() => result.current.playEpisodeAt());
+
+    expect(result.current.media.episodeIdentity).toBe(SONG.identity);
+    expect(result.current.media.currentTime).toBe(0);
+    expect(result.current.media.mediaPlayerCurrentTime).toBe(0);
+  });
+
+  it('should start a song that is not in the player at a given time', async () => {
+    await seedSettings({ currentTime: 90 });
+
+    const { result } = await renderHydratedPlayEpisodeAt(SONG);
+
+    await act(() => result.current.playEpisodeAt(30));
+
+    expect(result.current.media.currentTime).toBe(30);
+    expect(result.current.media.mediaPlayerCurrentTime).toBe(30);
+  });
+
+  it('should continue a paused song in the player at the paused position', async () => {
+    const { result } = await renderHydratedPlayEpisodeAt(SONG);
+    const audioElement = attachAudioElement(result.current.media, 0);
+
+    await act(() => result.current.playEpisodeAt());
+
+    audioElement.currentTime = 45;
+    act(() => result.current.media.setMediaPlayerCurrentTime(45));
+    act(() => result.current.media.pause());
+
+    expect(result.current.media.isPaused).toBe(true);
+
+    await act(() => result.current.playEpisodeAt());
+
+    expect(audioElement.currentTime).toBe(45);
+    expect(result.current.media.mediaPlayerCurrentTime).toBe(45);
+    expect(result.current.media.isPaused).toBe(false);
+    expect(audioElement.play).toHaveBeenCalledTimes(2);
   });
 
   it('should do nothing for an episode with no enclosure URL', async () => {

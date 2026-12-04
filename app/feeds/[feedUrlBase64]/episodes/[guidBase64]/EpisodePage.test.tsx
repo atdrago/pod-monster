@@ -536,7 +536,7 @@ describe('EpisodePage', () => {
     });
 
     it('should resume from the saved position after "Not Now" when hydration ends after mount (AE4)', async () => {
-      await seedSettings({ currentTime: 2412 });
+      await seedSettings({ currentTime: 1412 });
 
       const { result } = renderEpisodePageWithPlayer({ t: '754' });
 
@@ -551,12 +551,12 @@ describe('EpisodePage', () => {
       await waitFor(() =>
         expect(result.current.media.episodeIdentity).toBe(EPISODE.identity),
       );
-      expect(result.current.media.currentTime).toBe(2412);
+      expect(result.current.media.currentTime).toBe(1412);
       expect(result.current.media.isPaused).toBe(false);
     });
 
     it('should resume an episode in the player from the saved position after "Not Now" (AE4)', async () => {
-      await seedSettings({ currentTime: 2412, isInThePlayer: true });
+      await seedSettings({ currentTime: 1412, isInThePlayer: true });
 
       const { result } = renderEpisodePageWithPlayer({ t: '754' });
 
@@ -567,7 +567,7 @@ describe('EpisodePage', () => {
       fireEvent.click(screen.getByLabelText('Play podcast'));
 
       await waitFor(() => expect(result.current.media.isPaused).toBe(false));
-      expect(result.current.media.currentTime).toBe(2412);
+      expect(result.current.media.currentTime).toBe(1412);
     });
 
     it('should remove `t` from the URL after "Play from", so that a reload shows no prompt', async () => {
@@ -613,7 +613,7 @@ describe('EpisodePage', () => {
     });
 
     it('should start the saved position and hide the prompt on a click of the play button', async () => {
-      await seedSettings({ currentTime: 2412 });
+      await seedSettings({ currentTime: 1412 });
       setUrlStartTime('754');
 
       const { result } = await renderHydratedEpisodePageWithPlayer({
@@ -627,7 +627,7 @@ describe('EpisodePage', () => {
       await waitFor(() =>
         expect(result.current.media.episodeIdentity).toBe(EPISODE.identity),
       );
-      expect(result.current.media.currentTime).toBe(2412);
+      expect(result.current.media.currentTime).toBe(1412);
       expect(queryPrompt()).not.toBeInTheDocument();
       expect(getUrlStartTime()).toBeNull();
     });

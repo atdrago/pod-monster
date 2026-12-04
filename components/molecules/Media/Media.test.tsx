@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import { LazyMotion, domAnimation } from 'framer-motion';
-import type { ComponentProps } from 'react';
+import { type ComponentProps, useState } from 'react';
 import { commands } from 'vitest/browser';
 
 import { MediaProvider, useMediaContext } from 'contexts/MediaContext';
@@ -78,18 +78,24 @@ function MediaWithContextRefs(props: MediaWithContextRefsProps) {
   return <Media audioRef={audioRef} videoRef={videoRef} {...props} />;
 }
 
-async function renderMedia(props: Partial<MediaWithContextRefsProps> = {}) {
-  const rendered = render(
+function MediaTree(props: Partial<MediaWithContextRefsProps>) {
+  const [queryClient] = useState(() => new QueryClient());
+
+  return (
     <SettingsProvider>
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={queryClient}>
         <LazyMotion features={domAnimation}>
           <MediaProvider>
             <MediaWithContextRefs src={SRC} title={TITLE} {...props} />
           </MediaProvider>
         </LazyMotion>
       </QueryClientProvider>
-    </SettingsProvider>,
+    </SettingsProvider>
   );
+}
+
+async function renderMedia(props: Partial<MediaWithContextRefsProps> = {}) {
+  const rendered = render(<MediaTree {...props} />);
 
   await waitFor(() => expect(screen.queryAllByText('...')).toHaveLength(0));
 
@@ -165,6 +171,34 @@ describe('Media', () => {
       expect(screen.getByText('00:00:01')).toBeVisible();
       expect(screen.getByText('00:00:02')).toBeVisible();
       await expect(element).toMatchScreenshot('media-current-time.png');
+    });
+  });
+
+  describe('src', () => {
+    it('should load a new source in the same audio element', async () => {
+      const otherSrc = createSilentWavDataUrl(DURATION_IN_SECONDS + 1);
+      const { container, rerender } = await renderMedia();
+      const audioElement = container.querySelector('audio');
+
+      rerender(<MediaTree src={otherSrc} />);
+
+      expect(container.querySelector('audio')).toBe(audioElement);
+      expect(audioElement).toHaveAttribute('src', otherSrc);
+      expect(await screen.findByText('00:00:04')).toBeVisible();
+    });
+  });
+
+  describe('playbackRate', () => {
+    it('should keep the rate when the element loads its source again', async () => {
+      const { container } = await renderMedia({ playbackRate: 1.5 });
+      const audioElement = container.querySelector('audio')!;
+
+      expect(audioElement.playbackRate).toBe(1.5);
+      expect(audioElement.defaultPlaybackRate).toBe(1.5);
+
+      audioElement.load();
+
+      expect(audioElement.playbackRate).toBe(1.5);
     });
   });
 

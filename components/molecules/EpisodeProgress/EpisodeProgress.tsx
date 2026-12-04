@@ -1,7 +1,7 @@
 'use client';
 
 import { Progress } from 'components/molecules/Progress';
-import { useMediaContext } from 'contexts/MediaContext';
+import { useMediaPlaybackContext } from 'contexts/MediaContext';
 import { useSettingsContext } from 'contexts/SettingsContext';
 import type { PodcastEpisode } from 'types/PodcastFeed';
 import { longDateTimeFormat, secondsToFormattedTime } from 'utils/date';
@@ -14,7 +14,7 @@ interface EpisodeProgressProps {
 }
 
 export const EpisodeProgress = ({ episode }: EpisodeProgressProps) => {
-  const { episodeIdentity, feedUrl } = useMediaContext();
+  const { episodeIdentity, feedUrl } = useMediaPlaybackContext();
   const { getEpisodeSettingsItem } = useSettingsContext();
   const currentEpisodeSettings = getEpisodeSettingsItem({
     episodeIdentity: episode.identity,

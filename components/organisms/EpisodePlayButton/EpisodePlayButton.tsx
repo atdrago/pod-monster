@@ -21,6 +21,7 @@ interface EpisodePlayButtonProps {
     | 'enclosureType'
     | 'enclosureUrl'
     | 'explicit'
+    | 'feedAuthor'
     | 'feedImage'
     | 'feedMediumKind'
     | 'feedTitle'
