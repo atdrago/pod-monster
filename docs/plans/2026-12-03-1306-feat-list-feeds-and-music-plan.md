@@ -13,17 +13,16 @@ execution: code
 ## Goal Capsule
 
 - **Objective:** A visitor who opens a list feed or a music album on `pod.monster` sees its entries or its songs, and can play it from the first member to the last with no more taps. This works in a desktop browser, on an Android phone, and on a locked iPhone.
-- **Means:** The site reads `podcast:medium` (KTD1). One server route asks Podcast Index for the entries of a list, one page at a time (KTD4, KTD5). The player keeps one audio element, holds a Play order, and starts the next member at each end (KTD14, KTD15, KTD17). The work ships in three phases, and the pages ship first.
+- **Means:** The site reads `podcast:medium` (KTD1). One server route asks Podcast Index for the entries of a list, one page at a time (KTD4, KTD5). The player keeps one audio element, holds a Play order, and starts the next member at each end (KTD14, KTD15, KTD17). The three phases ship in one pull request.
 - **Product authority:** This Product Contract. The owner made the decisions marked `session-settled` on 2026-12-03. A requirement that cites a "native R" carries a rule of the native plan (see Sources / Research), and that plan holds the full text and the reason of the rule. Where this contract and the native plan differ, this contract wins for the site. An item under Dependencies / Assumptions that the owner did not confirm is a bet, and the owner can change it in review.
-- **Execution profile:** One run implements one phase and ends with one pull request. A run takes the first phase whose units are not in git. Phase 1 is U1 to U8. Phase 2 is two runs: U9 alone, then U10 to U15. Phase 3 is U16 to U19. A run writes no code of a later phase.
+- **Execution profile:** All three phases ship in one pull request (owner, 2026-12-03). Phase 1 is U1 to U8. Phase 2 is U10 to U15. Phase 3 is U16 to U18, then U20, then U19. U9 is dropped (see U9).
 - **Who finishes the work:** The owner reviews and merges each pull request, approves the user-facing words of KTD12, and does each device check.
 - **Stop conditions:** A run stops and reports to the owner in each of these cases.
-  - The pull request of the phase before is not merged.
   - U1 finds that no lookup of an episode by feed guid works (KTD5).
   - U1 finds that more than half of the entries of the largest real list answer `unavailable`. That result means a wrong lookup, or a decision of the owner that cannot hold.
-  - The run of U10 to U15 starts, and `docs/research/locked-phone-advance-check.md` records no pass for a required row of U9.
+  - A required device row of U15 or U19 fails on the Vercel preview. The merge then waits, and the owner decides with the result.
   - The run finds evidence that a decision marked `session-settled` cannot work. The report names the decision, the evidence, and the token `settled-decision-invalidated`.
-- **Open blockers:** None for phase 1. The run of U10 to U15 waits for the device check of the owner (U9).
+- **Open blockers:** None. The device rows of U15 and U19 are steps of the owner on the Vercel preview, before the merge.
 
 ---
 
@@ -46,21 +45,22 @@ The site is the player for each person without the app: a person with a share li
 ### Key Decisions
 
 - **One plan covers the pages, play-through, and play rows.** (session-settled: user-directed, chosen over a plan for the pages alone, and over the pages with play-through: the owner wants the whole port in one plan.)
-- **The work ships in three phases, each phase ships alone, and the pages ship first.** (session-settled: user-approved, chosen over one release that the next tester build of the app waits for, and over no tie to the app build: the device check of play-through cannot delay the list page.) Governs the Phases section.
+- **All three phases ship in one pull request.** (session-settled: user-directed on 2026-12-03, after the check of the list page of phase 1. Chosen over three pull requests with the pages first: a list page that does not play is not useful.) This decision replaces the decision of the same day for three phases that ship alone. Governs the Phases section.
 - **Podcast Index answers each entry, and the site reads no feed that an entry names.** (session-settled: user-approved, chosen over a read of each source feed as in the app, and over lookups from the browser: it is the smallest change and has the lowest server cost.) The owner accepted that the site and the app can disagree on a few rows. Governs R4, R6, R7.
 - **Each rule of the native plan carries over as written, where the site has the surface.** (session-settled: user-approved, chosen over rules written new for the web: the app and the site follow one rule set.) Governs each requirement that cites a native R.
 - **At an advance, the page and its address stay, and only the player shows the new member.** (session-settled: user-approved, chosen over a page that follows the player, as the now-playing page of the app does: the site has no such page.) Governs R35.
 - **A list feed that is a Private feed sends the guids of its entries to Podcast Index, and never its URL.** (session-settled: user-approved, chosen over no entry lookup for a Private feed: the app does the same.) Governs R21.
 - **Play-through must pass for each kind of visitor: a desktop tab, an Android phone, and a locked iPhone in Safari.** The owner named each of these visitors as a user of the site. Governs R32.
-- **Phase 2 starts with a device check of the locked iPhone, and a failed check stops the phase.** The owner then decides with the result. A browser can refuse a start with no touch, and only a device shows that. Governs R32, R33.
-- **An album plays through from phase 2, and a list from phase 3.** A list order starts only at a play row (R27), and play rows ship in phase 3.
+- **The device check runs on the real player, on the Vercel preview of the pull request, before the merge.** A failed required row stops the merge, and the owner then decides with the result. A browser can refuse a start with no touch, and only a device shows that. The check page of U9 had a use only while phase 2 shipped before the player changes. Governs R32, R33.
+- **An album plays through from phase 2, and a list from phase 3.** A list order starts only at a play row (R27), and play rows come in phase 3.
+- **A list page and an album page have a Play button.** (session-settled: user-directed on 2026-12-03, after the check of the list page of phase 1. Chosen over no such button.) The rules are R6 to R10 of the native plan for the fixes of the music pages (see Sources / Research). Governs R52 to R56.
 
 ### Phases
 
-- **Phase 1, pages:** R1 to R25. It ships before the next tester build of the app. It starts with a measure of Podcast Index on the real lists of the native research: the share of entries that the index does not know, and the fields of its answers.
-- **Phase 2, play-through for an album:** R26, and R28 to R42 for the album order. It starts with the device check of the locked iPhone.
-- **Phase 3, play rows and the list order:** R27, R43 to R50, and R29 to R36 for the list order.
-- R51 applies to each phase.
+- **Phase 1, pages:** R1 to R25. It starts with a measure of Podcast Index on the real lists of the native research: the share of entries that the index does not know, and the fields of its answers.
+- **Phase 2, play-through for an album:** R26, and R28 to R42 for the album order.
+- **Phase 3, play rows, the list order, and the Play button:** R27, R43 to R50, R52 to R56, and R29 to R36 for the list order.
+- The three phases ship in one pull request. R51 applies to that pull request.
 
 ### Requirements
 
@@ -105,7 +105,7 @@ flowchart TB
 
 - R17. A show with the medium kind `music` is an album, and its page shows each song in Track order. Track order sorts by disc (`podcast:season`), then by track number (`podcast:episode`, else `itunes:episode`). A song with no track number comes after the numbered songs of its disc, by publish date, and the feed order breaks a tie (native R56).
 - R18. Each song row of an album page is a track row (R11).
-- R19. An album uses album words in the place of podcast words, on the album page, the song page, and the player: "album" for the show, "song" for an episode, "Songs" for "Episodes", and "Track 3" for the number of a song (native R57). A show of each other kind keeps its words.
+- R19. An album uses album words in the place of podcast words, on the album page, the song page, and the player: "album" for the show, "song" for an episode, no heading over the rows in the place of "Episodes" (owner, 2026-12-03), and "Track 3" for the number of a song (native R57). A show of each other kind keeps its words.
 
 **Share preview, privacy, and limits (phase 1)**
 
@@ -152,6 +152,14 @@ flowchart TB
 - R48. A start from a play row follows the start rule of the Play button of the episode page, and R37 for a music episode. A tap on a play row while a start is in flight does nothing (native R24).
 - R49. A visitor can use a play row and its info control with the keyboard and with a screen reader. The play row speaks its title, its artist, its album, and its play state (native R25).
 - R50. While a list order plays, the player shows a link to the list page of the order. The link reads "Go to Playlist" for a `musicL` list and "Go to List" for each other list (native R58).
+
+**Play button (phase 3)**
+
+- R52. The page of a list feed and the page of an album show one Play button in the header. Each other page shows no such button (native fixes R6).
+- R53. The button shows Pause exactly while a row of the page shows the pause mark, and a press then pauses the player. In each other state, it shows Play, or a load mark while it loads (R56) (native fixes R7).
+- R54. While a row of the page shows the play mark, a press on Play continues that row in place (native fixes R8).
+- R55. While no row of the page shows a mark, a press on Play does what a tap on the first playable row of the page does. The first playable row is the first row in page order that the row rule lets play (native fixes R9).
+- R56. The button is disabled while the page holds no row that a press can start, and while a start is in flight. A press on a disabled button does nothing. The button shows a load mark while the start of its row loads, and while the page waits for its first rows (native fixes R10).
 
 **Documents (each phase)**
 
@@ -229,13 +237,14 @@ flowchart TB
 
 #### Deferred to Implementation
 
-- Which Android phone or emulator does the check of R32 use? The owner answers in the device check of U9. Until then, the Android row of that check stays open.
-- The owner approves the words of the table under Words in the pull request of each phase.
+- Which Android phone or emulator does the check of R32 use? The owner answers in the device check of U15. Until then, the Android row of that check stays open.
+- The owner approves the words of the table under Words in the pull request.
 - U1 can change the time limit and the slot counts of KTD7. Each change goes into KTD7 in the same pull request.
 
 ### Sources / Research
 
 - **The native plan:** `docs/plans/2026-11-30-1115-feat-list-feeds-and-play-order-plan.md` in the `pod-monster-native` repo, merged in PR #395 on 2026-12-02. It holds each native R, the Key Decisions of the owner, and the research on real feeds. Its vocabulary is in the `CONCEPTS.md` of that repo, under "List feeds".
+- **The native plan for the fixes of the music pages:** `docs/plans/2026-12-03-1317-fix-music-page-fixes-plan.md` in the `pod-monster-native` repo, merged in PR #400 on 2026-12-03. R6 to R10 of that plan are the rules of the Play button ("native fixes R"). `src/utils/pagePlayControl.ts` and `src/contexts/PagePlayContext.tsx` hold its code.
 - **Native code to port,** in the `pod-monster-native` repo: `packages/server/src/feed/feedMedium.ts` (the rule of R1), `packages/server/src/feed/listEntries.ts` and `remoteItem.ts` (the pairs and the revision), `src/utils/playOrder.ts` (the rules of the Play order), `src/utils/compareEpisodesBySeasonEpisode.ts` (Track order), `src/utils/listEntrySourceLine.ts` (the line of R10), and `src/utils/playRow.ts`. The fixture `packages/server/src/feed/__fixtures__/podcast-index-podcasts-batch-byguid.json` is a real answer of the batch call.
 - **Real feeds, from the native plan:** 21 list feeds of `ChadFarrow/chadf-musicl-playlists`, in the `docs` folder of its `main` branch. The largest holds 2,085 entries from 1,693 feeds. Each real entry has an `itemGuid`, and 18 of 21 lists carry no `feedUrl`. Two lists are empty: `flowgnar-music-playlist.xml` and `https://stats.podcastindex.org/v4vmusic.rss`. Raw GitHub serves the lists as `text/plain`.
   - A list for a manual check: `https://raw.githubusercontent.com/ChadFarrow/chadf-musicl-playlists/main/docs/MMM-music-playlist.xml`.
@@ -346,8 +355,8 @@ flowchart TB
   - Each later request of a page holds only the pairs that answered `retry`, so a known answer costs no second index call.
   - The query never becomes stale. Its `staleTime` is `Infinity`, and it does not ask again at mount, at reconnect, or at window focus, as the chapters query in `contexts/MediaContext.tsx` does now. Only the two timed tries and a tap on a retry row send a later request.
   - While a request of a page runs, each retry row of that page is disabled, and a press does nothing.
-- KTD10. **The list page is a branch of the show page, and one row component serves each episode row.** The page keeps its header and shows `ListEntryList` in the place of `EpisodeList`. The row comes out of `EpisodeList` with no change of its look. Each position has a row of one height, so a placeholder and its answer take the same space. A row off screen uses `content-visibility: auto`, so the browser can skip its layout in a list of 2,085 rows.
-- KTD11. **The loader gives an album up to 1,000 songs in Track order.** An album takes the RSS path, as a list feed does (KTD3). The RSS path keeps each item up to 1,000, the limit of `max` in the API document, with no sort by date.
+- KTD10. **The list page is a branch of the show page, and one row component serves each episode row.** The page keeps its header and shows `ListEntryList` in the place of `EpisodeList`. The row comes out of `EpisodeList` with no change of its look. Each position has a row of one height, so a placeholder and its answer take the same space. A row off screen uses `content-visibility: auto`, so the browser can skip its layout in a list of 2,085 rows. Each row is 96 px tall, and the rows touch: 96 px is the pitch of the rows of a show page, 80 px of artwork and a 16 px gap. The owner found the first rows of 100 px with a 16 px gap too far apart (2026-12-03).
+- KTD11. **The loader gives an album up to 1,000 songs in Track order.** An album takes the RSS path, as a list feed does (KTD3). The RSS path keeps each item up to 1,000, the limit of `max` in the API document, with no sort by date. When the server cannot read the RSS feed of an album, and Podcast Index gives the kind `music`, the loader takes the songs and the song page from Podcast Index, with `max` 1,000. On 2026-12-03, Wavlake answered the fetch of the server with a 403 bot challenge (`x-vercel-mitigated: challenge`), and curl got 200. Podcast Index has no track numbers (U1), so such an album sorts by publish date. The loader logs `album_rss_fallback_to_podcast_index` with the Podcast Index id and no feed URL.
   - One pure helper sorts by R17. The album page and the album order read that one order.
   - The sort is stable, so the feed order breaks a tie.
   - An album page has no "Include trailers" control, because it shows each song (R17).
@@ -362,7 +371,7 @@ flowchart TB
   - The start function commits the state of the new episode with `flushSync`, and then calls `play()` on the element, in the same task. The Play button, the advance, Next, Previous, and a play row all use it.
   - Safari lets an element that played from a tap change its source and play again. A new element that starts from `loadeddata`, as now, has no such permission on a locked phone.
   - A change of source fires `abort` on the element, and the element reports the time 0 before the new file loads. The player must not pause for that `abort`, and it must not save that 0 as the position of the new episode.
-  - U9 checks this order on a locked iPhone. If only a direct change of `element.src` passes there, the start function follows the second result of U9 step 8.
+  - The device rows of U15 check this order on a locked iPhone. If a required row fails there, the start function follows the second result of U9 step 8, and the change goes into this decision.
   - The `<video>` keeps its `key`. R32 holds for a member with an audio file. An advance to or from a video member works in a visible tab. It ends full screen and Picture in Picture, because each video source has its own element.
 - KTD15. **The Play order is state of the player context, and its rules are pure functions.** `utils/playOrder.ts` ports the rules of the app: the start rule (R26 to R29), the scan steps (R31, R40), the start time of a member, and the transport pair (R39). Phase 2 ports the rules of an album order, and phase 3 ports the rules of a list order.
   - An album order holds the feed URL of the album and no position. Its position is the place of the song in the player in Track order, because an album holds each song one time.
@@ -402,25 +411,34 @@ flowchart TB
 
 - KTD25. **The about page keeps its text.** Its sentence on "podcast lookups, and episode lookups" covers the entry lookups. `CONCEPTS.md` gets the rule for a list feed that is a Private feed (R51).
 
+**Play button**
+
+- KTD26. **The list component of the page owns the state of the Play button, and a React context carries it to the header.** `ListEntryList` and `EpisodeList` hold the marks and the rows, and each derives one value: the state, the disabled flag, and a press handler. The show page passes its header to the list component as a prop, and the list component renders the header inside `PagePlayContext`. This is native KTD1 of the fixes plan. Rejected: a hook in the header that reads the player and the query cache, because it is a second source for "the row that plays" and a second start path.
+- KTD27. **A press on the button runs the path of a tap on the target row.** The target row is the first marked row while a mark shows, else the first playable row (R55). So the rules of the play rows apply with no new start code: R45, R48, and the guard of a start in flight (native fixes KTD2). The button is a wide pill with an icon and the word "Play" or "Pause", as the Play button of an album in Apple Music (owner, 2026-12-04). It sits in the header, in the column beside the artwork, under the feed link (owner, 2026-12-04). The feed link keeps to one line, with an ellipsis.
+
 ### Words
 
-These strings are end-user copy. The owner approves them in the pull request of the phase that adds them.
+These strings are end-user copy. The owner approves them in the pull request.
 
-| Place                                              | Now                                          | Album                                     | List                                                                        |
-| -------------------------------------------------- | -------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------- |
-| Heading of the rows                                | Episodes                                     | Songs                                     | "Songs" for a `musicL` list, else "Episodes"                                |
-| Alt text of the cover                              | Podcast artwork for "X"                      | Album artwork for "X"                     | "Playlist artwork for "X"" for a `musicL` list, else "List artwork for "X"" |
-| Number on the episode page                         | Season 2, Episode 3                          | Track 3                                   | By the kind of the source show                                              |
-| Alt text of the episode artwork                    | Podcast episode or chapter artwork           | Song or chapter artwork                   | By the kind of the source show                                              |
-| Play control                                       | Play podcast, Pause podcast                  | Play song, Pause song                     | By the kind of the member                                                   |
-| Load failure in the player                         | Failed to load episode. Press play to retry. | Failed to load song. Press play to retry. | By the kind of the member                                                   |
-| Empty list (phase 1)                               | none                                         | none                                      | This list has no entries yet.                                               |
-| Unavailable row (phase 1)                          | none                                         | none                                      | Unavailable                                                                 |
-| Retry row (phase 1)                                | none                                         | none                                      | Couldn't load this one. Press to try again.                                 |
-| Track controls (phase 2)                           | none                                         | Previous song, Next song                  | By the kind of the member                                                   |
-| Info control (phase 3)                             | Go to Episode                                | Go to Song                                | "Go to Song" on a track, else "Go to Episode"                               |
-| List link in the player (phase 3)                  | none                                         | none                                      | "Go to Playlist" for a `musicL` list, else "Go to List"                     |
-| State of a play row, for a screen reader (phase 3) | none                                         | Playing, Paused, Loading                  | Playing, Paused, Loading                                                    |
+| Place                                              | Now                                          | Album                                     | List                                                                                            |
+| -------------------------------------------------- | -------------------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Heading of the rows                                | Episodes                                     | No heading (owner, 2026-12-03)            | No heading for a `musicL` list, else "Episodes" (owner, 2026-12-03)                             |
+| Alt text of the cover                              | Podcast artwork for "X"                      | Album artwork for "X"                     | "Playlist artwork for "X"" for a `musicL` list, else "List artwork for "X""                     |
+| Author line of the show page                       | X                                            | X                                         | "A Playlist by X" for a `musicL` list, else "X" (owner, 2026-12-03)                             |
+| Start of the share description                     | none                                         | none                                      | "A Playlist by X · 27 tracks. " before the description, for a `musicL` list (owner, 2026-12-04) |
+| Number on the episode page                         | Season 2, Episode 3                          | Track 3                                   | By the kind of the source show                                                                  |
+| Alt text of the episode artwork                    | Podcast episode or chapter artwork           | Song or chapter artwork                   | By the kind of the source show                                                                  |
+| Play control                                       | Play podcast, Pause podcast                  | Play song, Pause song                     | By the kind of the member                                                                       |
+| Load failure in the player                         | Failed to load episode. Press play to retry. | Failed to load song. Press play to retry. | By the kind of the member                                                                       |
+| Empty list (phase 1)                               | none                                         | none                                      | This list has no entries yet.                                                                   |
+| Unavailable row (phase 1)                          | none                                         | none                                      | Unavailable                                                                                     |
+| Retry row (phase 1)                                | none                                         | none                                      | Couldn't load this one. Press to try again.                                                     |
+| Track controls (phase 2)                           | none                                         | Previous song, Next song                  | By the kind of the member                                                                       |
+| Info control (phase 3)                             | Go to Episode                                | Go to Song                                | "Go to Song" on a track, else "Go to Episode"                                                   |
+| List link in the player (phase 3)                  | none                                         | none                                      | "Go to Playlist" for a `musicL` list, else "Go to List"                                         |
+| State of a play row, for a screen reader (phase 3) | none                                         | Playing, Paused, Loading                  | Playing, Paused, Loading                                                                        |
+| Name of the Play button of the page (phase 3)      | none                                         | Play "X", Pause "X", Loading              | Play "X", Pause "X", Loading                                                                    |
+| Word on the Play button of the page (phase 3)      | none                                         | "Play", "Pause" (owner, 2026-12-04)       | "Play", "Pause" (owner, 2026-12-04)                                                             |
 
 ### High-Level Technical Design
 
@@ -511,21 +529,21 @@ The owner did not confirm these bets. Each one is open to change in review.
 - The values of KTD7 are first values. U1 measures the time of an index call, and no load test exists.
 - U1 sends about 5,000 calls to Podcast Index with the keys in `.env.local`, at most 4 at one time.
 - A video member is outside R32 (KTD14).
-- A `flushSync` and a `play()` in the `ended` handler count as one task for Safari. U9 proves it on a device.
+- A `flushSync` and a `play()` in the `ended` handler count as one task for Safari. The device rows of U15 prove it.
 - The start rule at the end changes the Play button of the episode page from phase 3 (KTD24).
 - A list that is not a `musicL` list uses the heading "Episodes" (Words).
-- A `musicL` list uses the heading "Songs" and the cover text "Playlist artwork" (Words). R19 names only the words of an album.
+- A `musicL` list has no heading over its rows, and uses the cover text "Playlist artwork" (Words). R19 names only the words of an album.
 - The Vercel project runs with Fluid compute, so one instance serves more than one request at a time. Without it, the limit for one server instance in KTD7 has no effect.
 - On the index path, the order of the index answer breaks a tie of R17, because the index gives no feed order (KTD11).
 - A given start time wins over the 0:00 rule of R37, for example the time of a share link (U14).
 - The list link of R50 shows only where the link to the episode page shows now: in the large player (U18).
-- Phase 2 can merge with the Android row of U9 open only when the owner says so.
+- The pull request can merge with an open Android row only when the owner says so.
 
 ### Risks
 
 | Risk                                                                                                                                                                     | Answer of the plan                                                                                                                                                                                                          |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A locked iPhone refuses the start of the next member. WebKit bug 267606 is open since iOS 17.2, and a 2026 thread reports the failure on iOS 27 in a web view.           | U9 checks a device before any change to the player. A fail stops phase 2, as the Product Contract states. R33 gives the visitor one tap to continue.                                                                        |
+| A locked iPhone refuses the start of the next member. WebKit bug 267606 is open since iOS 17.2, and a 2026 thread reports the failure on iOS 27 in a web view.           | The device rows of U15 check the real player on the Vercel preview. A fail stops the merge, as the Product Contract states. R33 gives the visitor one tap to continue.                                                      |
 | The one audio element changes the start path of each episode: the start time on iOS, the `abort` event, the retry after an error, and the save of the position.          | U10 adds tests of the present behavior first. The owner does the manual rows of U10 on an iPhone.                                                                                                                           |
 | Podcast Index does not document its rate limit, its answer for an unknown guid, or the size limit of the batch call.                                                     | U1 records the answer for an unknown guid, the result of a batch of 25, and each answer with the status 429, before U3 to U5. No step measures the rate limit itself. KTD7 limits the calls, and KTD8 turns the lookup off. |
 | The terms of Podcast Index permit a cached copy only as long as the cache header permits.                                                                                | R23 is the decision of the owner. U1 records the real header. KTD6 bounds the age of an answer that the site serves. Vercel can hold an unread copy until it evicts that copy.                                              |
@@ -536,27 +554,28 @@ The owner did not confirm these bets. Each one is open to change in review.
 
 ## Implementation Units
 
-| Unit | Title                                                 | Main files                                                                                       | Depends on |
-| ---- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ---------- |
-| U1   | Measure Podcast Index on the real lists               | `scripts/measureListEntries.ts`, `docs/research/podcast-index-list-entry-measure.md`             | none       |
-| U2   | Feed data: medium kind and list pairs                 | `utils/mediumKind.ts`, `utils/server/listEntries.ts`, `utils/server/loadFeed.ts`                 | U1         |
-| U3   | Podcast Index package: lookups by feed guid           | `packages/podcast-index/`                                                                        | U1         |
-| U4   | Entry resolver                                        | `utils/server/resolveListEntries.ts`                                                             | U2, U3     |
-| U5   | Entry route and fetcher                               | `app/api/podcasts/list-entries/route.ts`, `rest/fetchListEntries.ts`                             | U4         |
-| U6   | List page                                             | `components/organisms/ListEntryList/`, `components/molecules/EpisodeRow/`                        | U2, U5     |
-| U7   | Album page and album words                            | `utils/albumTrackOrder.ts`, `utils/mediumWords.ts`, `components/molecules/EpisodeList.tsx`       | U2         |
-| U8   | Share preview and documents of phase 1                | `app/feeds/[feedUrlBase64]/page.test.tsx`, `CONCEPTS.md`                                         | U6, U7     |
-| U9   | Device check page                                     | `app/dev/advance-check/`, `docs/research/locked-phone-advance-check.md`                          | phase 1    |
-| U10  | Player: one audio element and one start function      | `components/molecules/Media/Media.tsx`, `contexts/MediaContext.tsx`, `hooks/usePlayEpisodeAt.ts` | U9         |
-| U11  | Feed route: the source of a Play order                | `app/api/podcasts/feed/route.ts`, `rest/fetchPlayOrderSource.ts`                                 | U7         |
-| U12  | Play order: rules, state, and saved order of an album | `utils/playOrder.ts`, `contexts/MediaContext.tsx`                                                | U10        |
-| U13  | The advance                                           | `contexts/MediaContext.tsx`, `components/organisms/MediaPlayer/MediaPlayer.tsx`                  | U11, U12   |
-| U14  | Music mode: start rules and track controls            | `contexts/MediaContext.tsx`, `components/organisms/MediaPlayer/MediaPlayer.tsx`                  | U13        |
-| U15  | Documents of phase 2                                  | `CONCEPTS.md`, `docs/research/locked-phone-advance-check.md`                                     | U14        |
-| U16  | Play rows                                             | `components/molecules/EpisodeRow/`, `utils/playRow.ts`                                           | phase 2    |
-| U17  | List order                                            | `utils/playOrder.ts`, `contexts/MediaContext.tsx`, `app/api/podcasts/feed/route.ts`              | U16        |
-| U18  | Start rule at the end, and the list link              | `contexts/MediaContext.tsx`, `components/organisms/MediaPlayer/MediaPlayer.tsx`                  | U17        |
-| U19  | Documents of phase 3                                  | `CONCEPTS.md`                                                                                    | U18        |
+| Unit | Title                                                 | Main files                                                                                         | Depends on |
+| ---- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------- |
+| U1   | Measure Podcast Index on the real lists               | `scripts/measureListEntries.ts`, `docs/research/podcast-index-list-entry-measure.md`               | none       |
+| U2   | Feed data: medium kind and list pairs                 | `utils/mediumKind.ts`, `utils/server/listEntries.ts`, `utils/server/loadFeed.ts`                   | U1         |
+| U3   | Podcast Index package: lookups by feed guid           | `packages/podcast-index/`                                                                          | U1         |
+| U4   | Entry resolver                                        | `utils/server/resolveListEntries.ts`                                                               | U2, U3     |
+| U5   | Entry route and fetcher                               | `app/api/podcasts/list-entries/route.ts`, `rest/fetchListEntries.ts`                               | U4         |
+| U6   | List page                                             | `components/organisms/ListEntryList/`, `components/molecules/EpisodeRow/`                          | U2, U5     |
+| U7   | Album page and album words                            | `utils/albumTrackOrder.ts`, `utils/mediumWords.ts`, `components/molecules/EpisodeList.tsx`         | U2         |
+| U8   | Share preview and documents of phase 1                | `app/feeds/[feedUrlBase64]/page.test.tsx`, `CONCEPTS.md`                                           | U6, U7     |
+| U9   | Device check page (dropped)                           | none                                                                                               | none       |
+| U10  | Player: one audio element and one start function      | `components/molecules/Media/Media.tsx`, `contexts/MediaContext.tsx`, `hooks/usePlayEpisodeAt.ts`   | phase 1    |
+| U11  | Feed route: the source of a Play order                | `app/api/podcasts/feed/route.ts`, `rest/fetchPlayOrderSource.ts`                                   | U7         |
+| U12  | Play order: rules, state, and saved order of an album | `utils/playOrder.ts`, `contexts/MediaContext.tsx`                                                  | U10        |
+| U13  | The advance                                           | `contexts/MediaContext.tsx`, `components/organisms/MediaPlayer/MediaPlayer.tsx`                    | U11, U12   |
+| U14  | Music mode: start rules and track controls            | `contexts/MediaContext.tsx`, `components/organisms/MediaPlayer/MediaPlayer.tsx`                    | U13        |
+| U15  | Documents of phase 2                                  | `CONCEPTS.md`, `docs/research/locked-phone-advance-check.md`                                       | U14        |
+| U16  | Play rows                                             | `components/molecules/EpisodeRow/`, `utils/playRow.ts`                                             | U14        |
+| U17  | List order                                            | `utils/playOrder.ts`, `contexts/MediaContext.tsx`, `app/api/podcasts/feed/route.ts`                | U16        |
+| U18  | Start rule at the end, and the list link              | `contexts/MediaContext.tsx`, `components/organisms/MediaPlayer/MediaPlayer.tsx`                    | U17        |
+| U20  | Play button of list pages and album pages             | `utils/pagePlayControl.ts`, `contexts/PagePlayContext.tsx`, `components/organisms/PagePlayButton/` | U17        |
+| U19  | Documents of phase 3                                  | `CONCEPTS.md`                                                                                      | U20        |
 
 Each test file sits next to its source file. A test of server code or of the package has the name `*.node.test.ts`. Each other test has the name `*.test.ts` or `*.test.tsx` and runs in the browser project.
 
@@ -778,7 +797,7 @@ Each test file sits next to its source file. A test of server code or of the pac
 - **Approach:**
   1. `utils/albumTrackOrder.ts` sorts by R17. Port the compare of `compareEpisodesBySeasonEpisode.ts` of the app, oldest first.
   2. The show loader follows KTD11 for a feed of the kind `music`, on both paths.
-  3. The page of an album does not use the sort of a serial show. `EpisodeList` gets the kind: an album has the heading "Songs", no trailer control, and track rows.
+  3. The page of an album does not use the sort of a serial show. `EpisodeList` gets the kind: an album has no heading over its rows, no trailer control, and track rows.
   4. `utils/mediumWords.ts` holds the table under Words. The song page shows "Track 3" and no season.
   5. The start hook gives `feedMediumKind` to the context, and the context saves it (KTD16). The player and the Play button read their labels from the words module.
 - **Test scenarios:**
@@ -787,7 +806,7 @@ Each test file sits next to its source file. A test of server code or of the pac
   - A song with no disc number comes after each numbered disc. Two songs with equal keys keep their order.
   - Loader: an album from the index asks for 1,000 episodes. A standard show asks for 100, as now.
   - Loader: an album of 150 items on the RSS path gives 150 songs in Track order. A standard show gives its newest 100, as now.
-  - `EpisodeList` of an album shows "Songs", no "Include trailers", a song of the type `trailer`, and no date and no progress in a row.
+  - `EpisodeList` of an album shows no heading, no "Include trailers", a song of the type `trailer`, and no date and no progress in a row.
   - `EpisodeList` of a standard show passes its present reference images.
   - The song page shows "Track 3" and no "Season". The episode page of a standard show does not change.
   - The Play button and the player read "Play song" for a music episode and "Play podcast" for each other episode.
@@ -817,6 +836,7 @@ Each test file sits next to its source file. A test of server code or of the pac
 
 ### U9. Device check page
 
+- **Status:** Dropped on 2026-12-03. The three phases ship in one pull request, so the device rows run on the real player of that pull request (U15). Steps 7 and 8 below still give the required rows and the result of each case.
 - **Goal:** The owner can check on a real device that one audio element starts the next file at `ended` with no touch.
 - **Requirements:** R32, R33. Gate of KTD14, KTD17, KTD18, KTD19.
 - **Dependencies:** Phase 1 is merged. The page uses the album loader of U7.
@@ -859,7 +879,7 @@ Each test file sits next to its source file. A test of server code or of the pac
 
 - **Goal:** Each episode starts in the audio element that the visitor started, in the task of its trigger. A visitor sees no change.
 - **Requirements:** R32, R41. KTD14.
-- **Dependencies:** U9, with a pass for each required row. The Android row follows the Assumptions.
+- **Dependencies:** Phase 1. The device rows of U15 check this unit on the real player.
 - **Files:**
   - `components/molecules/Media/Media.tsx`, `components/molecules/Media/Media.test.tsx`
   - `components/organisms/MediaPlayer/MediaPlayer.tsx`, `components/organisms/MediaPlayer/MediaPlayer.test.tsx`
@@ -877,7 +897,7 @@ Each test file sits next to its source file. A test of server code or of the pac
   8. A `play()` that rejects with `AbortError` means that a newer start replaced it. It sets no error state.
   9. A change of episode flushes the pending write of the position of the last episode, as now.
   10. The `<video>` keeps its `key` (KTD14).
-  11. When the document of U9 records the `element.src` way, step 2 and step 4 follow the second result of U9 step 8.
+  11. When a required device row of U15 fails, step 2 and step 4 follow the second result of U9 step 8, and the change goes into KTD14.
 - **Execution note:** Add the tests of the present behavior first, and make them pass before any change: a start at the saved position, a start at a given time, a seek in the same episode, a retry after an error, and the save of the position at a change of episode.
 - **Patterns to follow:** `hooks/usePlayEpisodeAt.test.tsx` and `contexts/MediaContext.test.tsx` for the stubs of the media element.
 - **Test scenarios:**
@@ -1024,17 +1044,17 @@ Each test file sits next to its source file. A test of server code or of the pac
 
 ### U15. Documents of phase 2
 
-- **Goal:** Phase 2 has its documents and its device proof, and the check page is gone.
+- **Goal:** Phase 2 has its documents and its device proof.
 - **Requirements:** R51, and the third Success Criterion.
 - **Dependencies:** U14.
-- **Files:** `CONCEPTS.md`, `docs/research/locked-phone-advance-check.md`, `app/dev/advance-check/` (remove).
+- **Files:** `CONCEPTS.md`, `docs/research/locked-phone-advance-check.md` (new).
 - **Approach:**
   1. In `CONCEPTS.md`, check the entries "Album", "Play order", and "Track controls" against the code of phase 2.
-  2. Remove `app/dev/advance-check/`. The results document stays.
-  3. The results document gets a second table for the real player. The owner does the rows on the Vercel preview with an album of three or more songs: a locked iPhone, a Mac tab in the background, and an Android phone with the screen off.
-  4. The pull request body holds both tables, each new reference image, and the words of phase 2 for the approval of the owner.
-- **Test scenarios:** Test expectation: none -- the unit changes documents and removes a development page with its test.
-- **Verification:** The full checks of the Verification Contract pass with the page removed. The owner fills in the second table.
+  2. The results document holds the steps of the check and one table for the real player, with the columns of U9 step 6. Its rows are the required rows of U9 step 7, done with the Wavlake album on the Vercel preview. Each row stays open for the owner.
+  3. The document states the result of each case, as U9 step 8 states it for the real player.
+  4. The pull request body holds the table, each new reference image, and the words of phase 2 for the approval of the owner.
+- **Test scenarios:** Test expectation: none -- the unit changes documents.
+- **Verification:** The full checks of the Verification Contract pass. The owner fills in the table before the merge.
 
 ### Phase 3: Play rows and the list order
 
@@ -1042,7 +1062,7 @@ Each test file sits next to its source file. A test of server code or of the pac
 
 - **Goal:** A tap on a play row plays its episode, and the row shows the state of the player.
 - **Requirements:** R43 to R49. KTD22.
-- **Dependencies:** Phase 2 is merged.
+- **Dependencies:** U14.
 - **Files:**
   - `components/molecules/EpisodeRow/EpisodeRow.tsx`, `components/molecules/EpisodeRow/EpisodeRow.test.tsx`
   - `components/molecules/EpisodeList.tsx`, `components/molecules/EpisodeList.test.tsx`
@@ -1150,19 +1170,56 @@ Each test file sits next to its source file. A test of server code or of the pac
   - New reference images: `mediaPlayer-list-link.png` and `mediaPlayer-list-link-dark.png`.
 - **Verification:** The tests pass.
 
+### U20. Play button of list pages and album pages
+
+- **Goal:** One Play button in the header of a list page and of an album page starts, pauses, and continues the rows of its page.
+- **Requirements:** R52 to R56. KTD26, KTD27.
+- **Dependencies:** U16, U17.
+- **Files:**
+  - `utils/pagePlayControl.ts` (new), `utils/pagePlayControl.test.ts` (new)
+  - `contexts/PagePlayContext.tsx` (new)
+  - `components/organisms/PagePlayButton/PagePlayButton.tsx` (new), `components/organisms/PagePlayButton/PagePlayButton.test.tsx` (new), `components/organisms/PagePlayButton/index.ts` (new)
+  - `components/organisms/ListEntryList/ListEntryList.tsx`, `components/organisms/ListEntryList/ListEntryList.test.tsx`
+  - `components/molecules/EpisodeList.tsx`, `components/molecules/EpisodeList.test.tsx`
+  - `app/feeds/[feedUrlBase64]/page.tsx`, `app/feeds/[feedUrlBase64]/page.test.tsx`
+  - `utils/mediumWords.ts`, `utils/mediumWords.test.ts`
+- **Approach:**
+  1. Port `src/utils/pagePlayControl.ts` of the app as one pure helper. Its input is the mark kind, the marked rows, the rows in page order with their `canPlay`, the start-in-flight flag, whether the page waits for its first rows, whether the list page waits for the row at the position of its Play order, and whether the start waits for the saved positions. While a list page waits for the row of its order and the player shows a mark, the button is disabled, so a press cannot move the order to the top (native `isOrderRowPending`). Its output is the state (`play`, `pause`, or `loading`), the disabled flag, and the target row.
+  2. On the site, each start waits for the hydration of the settings, so the wait for the saved positions applies to each row, a song too.
+  3. `ListEntryList` reads the answers of its blocks in page order. The page waits for its first rows until the first block answers. A later block that answers first does not give the target row.
+  4. `EpisodeList` gives the control only for an album. A standard show gets no provider, so its page shows no button.
+  5. Each list component renders its `header` prop inside `PagePlayContext` (KTD26). The show page passes its header part as that prop.
+  6. `PagePlayButton` renders nothing with no provider. It has the look of KTD27. Its name is Play "X", Pause "X", or Loading, where X is the title of the show (Words).
+- **Patterns to follow:** `src/utils/pagePlayControl.ts`, `src/contexts/PagePlayContext.tsx`, and `src/components/composites/PagePlayButton.tsx` of the app. The look is the pill of KTD27, not the circle of `components/organisms/EpisodePlayButton/EpisodePlayButton.tsx`.
+- **Test scenarios:**
+  - Helper: no mark and the rows "not playable, playable A, playable B" give `play`, enabled, and the target A.
+  - Helper: a pause mark on row C gives `pause`, enabled, and the target C. A play mark on row C gives `play`, enabled, and the target C.
+  - Helper: a load mark gives `loading` and disabled.
+  - Helper: two marked rows give the first marked row as the target.
+  - Helper: no rows, rows with no playable row, and a page that waits for its first rows each give disabled and no target.
+  - Covers native fixes AE1. Album page with an empty player: a press on Play starts track 1 in Track order at 0:00, its row shows the pause mark, and the button reads Pause.
+  - Covers native fixes AE2. Track 3 of the album plays: the button reads Pause, and a press pauses. A second press continues track 3 at its position, and track 1 does not start.
+  - Covers native fixes AE3. List page with a song of another album in the player: a press starts the first playable entry, with the list order at its position.
+  - Covers native fixes AE4. The first entry is a show entry and the second an episode entry: a press starts the second entry. Before the first block answers, the button is disabled.
+  - While a start is in flight, the button is disabled, and a press starts nothing.
+  - A standard show page shows no Play button. `PagePlayButton` with no provider renders nothing.
+  - After a reload, a list order at a position whose page did not answer gives a disabled button with the state of the player, and a press starts nothing.
+  - New reference images: `pagePlayButton-play.png`, `pagePlayButton-pause.png`, `pagePlayButton-loading.png`, `pagePlayButton-disabled.png`, and the `-dark` form of each.
+- **Verification:** The tests pass. On the Vercel preview, the Play button of the Wavlake album starts track 1, and the Play button of the list of the manual check starts its first playable entry.
+
 ### U19. Documents of phase 3
 
 - **Goal:** Phase 3 has its documents and its proof on the largest real list.
 - **Requirements:** R51, and the third and the fourth Success Criterion.
-- **Dependencies:** U18.
+- **Dependencies:** U20.
 - **Files:** `CONCEPTS.md`, `docs/research/locked-phone-advance-check.md`.
 - **Approach:**
-  1. `CONCEPTS.md`: check the entries "Play row", "Play order", and "List entry" against the code of phase 3.
-  2. The results document gets a third table for a list. The owner does the rows on the Vercel preview with the list of the manual check: a locked iPhone, a Mac tab in the background, and an Android phone with the screen off.
+  1. `CONCEPTS.md`: check the entries "Play row", "Play order", and "List entry" against the code of phase 3, and add the Play button of a page.
+  2. The results document gets a second table for a list. The owner does the rows on the Vercel preview with the list of the manual check: a locked iPhone, a Mac tab in the background, and an Android phone with the screen off.
   3. The owner opens the largest real list on the Vercel preview, scrolls to its end, and starts a row near the end. While it loads, the owner opens a show page in a second browser, and that page loads with no error.
-  4. The pull request body holds the third table, the result of step 3, each new reference image, and the words of phase 3 for the approval of the owner.
+  4. The pull request body holds the second table, the result of step 3, each new reference image, and the words of phase 3 for the approval of the owner.
 - **Test scenarios:** Test expectation: none -- the unit changes documents.
-- **Verification:** The owner fills in the third table and records the result of step 3.
+- **Verification:** The owner fills in the second table and records the result of step 3, before the merge.
 
 ---
 
@@ -1192,7 +1249,7 @@ Run each command from the project root, after each unit. Fix each failure before
 - Each unit of the phase is complete, and each test scenario of those units has a test that passes.
 - The first four checks of the Verification Contract pass on the final tree. The measure of U1 records results, and it is not a pass check.
 - The pull request body names each requirement of the phase and its test, each new or changed reference image and its cause, each new user-facing string, and each open step of the owner.
-- The change has no code of a later phase, no commented-out code, and no debug output. The only new `// TODO` is the one of KTD6.
+- The change has no commented-out code and no debug output. The only new `// TODO` is the one of KTD6.
 - A measure or a device result that changed a decision is in that decision, in this plan, in the same pull request.
 
 **Phase 1**
@@ -1202,8 +1259,7 @@ Run each command from the project root, after each unit. Fix each failure before
 
 **Phase 2**
 
-- `docs/research/locked-phone-advance-check.md` holds a pass for each required row of U9 and of U15. An open Android row needs the word of the owner.
-- `app/dev/advance-check/` is not in the tree.
+- `docs/research/locked-phone-advance-check.md` holds a pass for each required row of U15 before the merge. An open Android row needs the word of the owner.
 
 **Phase 3**
 

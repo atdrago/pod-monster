@@ -36,7 +36,7 @@ The guard allows only `http` and `https` URLs with no credentials. It blocks a l
 
 These terms come from the plan `docs/plans/2026-12-03-1306-feat-list-feeds-and-music-plan.md`, which specifies how the site shows and plays a list feed and an album. Each term has the same meaning in the Pod Monster app, where no difference is stated.
 
-The site has the pages of phase 1 of the plan. The Play order of an album and the Track controls come with phase 2. Play rows and the Play order of a list come with phase 3. Until then, each episode row of a list page and each song row of an album page opens the episode page.
+The site has the three phases of the plan: the pages of a list and of an album, the Play order of an album with the Track controls, and the Play rows with the Play order of a list.
 
 ### Medium kind
 
@@ -54,19 +54,32 @@ Podcast Index resolves an entry, and the site reads no feed that an entry names.
 
 ### Album
 
-A feed with the medium kind `music`. Each of its episodes is a song, which is also named a music episode. The site uses album words for an album, for example "Songs" in the place of "Episodes".
+A feed with the medium kind `music`. Each of its episodes is a song, which is also named a music episode. The site uses album words for an album, for example "Track 3" in the place of "Season 1, Episode 3".
 
 ### Track order
 
-The order of the songs of an Album: by disc (`podcast:season`), then by track number (`podcast:episode`, else `itunes:episode`). A song with no track number comes after the numbered songs of its disc, by publish date. A feed can list its songs out of track order, so the feed order is not the track order.
+The order of the songs of an Album: by disc (`podcast:season`), then by track number (`podcast:episode`, else `itunes:episode`). A song with no track number comes after the numbered songs of its disc, by publish date. A feed can list its songs out of track order, so the feed order is not the track order. When the server cannot read the RSS feed of an album, the songs come from Podcast Index, which has no track numbers. Then the songs sort by publish date.
 
 ### Play order
 
-The order in which the player plays the members of a List feed or the songs of an Album, one after the other. A list order holds a position in the list, not an episode, because one list can hold one episode at two positions. An album order follows the Track order. An advance is the start of the next member at the end of a member. When the next member does not start, the player gives up: it pauses with that member in the player, and one tap on Play continues the order.
+The order in which the player plays the members of a List feed or the songs of an Album, one after the other. A list order holds a position in the list, not an episode, because one list can hold one episode at two positions. An album order follows the Track order. In a list order, only an episode entry with a media file is a member, so the player skips a show entry, an unavailable entry, and an entry with no file. An advance is the start of the next member at the end of a member. When the next member does not start, the player gives up: it pauses with that member in the player, and one tap on Play continues the order.
 
 ### Play row
 
-An episode row that plays its episode at a tap anywhere on the row. Each episode entry of a list page and each song row of an album page is a play row. Each other episode row opens the episode page.
+An episode row that plays its episode at a tap on the row. An info link at the end of the row opens the episode page. Each episode entry of a list page and each song row of an album page is a play row, when its episode has a media file. Each other episode row opens the episode page.
+
+### Page Play button
+
+The one Play button in the header of a list page and of an album page. A press acts as a tap on one row of the page. That row is the row with the mark of the player, else the first Play row that can play. The button shows Pause while a row of the page shows the pause mark.
+
+The button is disabled in these cases:
+
+- The page has no row that it can start.
+- A start is in flight.
+- The page waits for its first rows.
+- The page waits for the row at the position of the Play order.
+
+The Play button of an episode page is a different control. It plays only that episode.
 
 ### Track controls
 
