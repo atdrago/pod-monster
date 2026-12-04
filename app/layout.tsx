@@ -1,6 +1,6 @@
 import 'styles/globals.css';
 
-import { Viewport } from 'next';
+import type { Metadata, Viewport } from 'next';
 
 import { CenteredPageLayout } from 'components/layouts/CenteredPageLayout';
 import { AnotherTabNotice } from 'components/molecules/AnotherTabNotice';
@@ -9,6 +9,12 @@ import { MediaPlayer } from 'components/organisms/MediaPlayer';
 
 import { Providers } from './Providers';
 import { VercelInsights } from './VercelInsights';
+
+// A page gives a path in `og:url`. The base makes it a full URL, which a link
+// preview service needs.
+export const metadata: Metadata = {
+  metadataBase: new URL('https://pod.monster'),
+};
 
 export const viewport: Viewport = {
   colorScheme: 'light dark',
