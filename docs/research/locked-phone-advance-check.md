@@ -1,6 +1,6 @@
 # Device check of the advance
 
-This document holds the device rows of U15 and U19 of `docs/plans/2026-12-03-1306-feat-list-feeds-and-music-plan.md`. The owner does each row on the Vercel preview of the pull request, before the merge. Each row is open until the owner writes its result.
+This document holds the device rows of U15 and U19 of `docs/plans/2026-12-03-1306-feat-list-feeds-and-music-plan.md`. The owner does each row on the real site, `https://pod.monster`, after the merge. The Vercel preview cannot reach Podcast Index (owner, 2026-12-04). Each row is open until the owner writes its result.
 
 ## Why a device check
 
@@ -10,14 +10,14 @@ The plan first had a check page (U9) that compared two ways to change the source
 
 ## Pages
 
-| Name                              | Feed URL                                                                                               | Path on the preview                                                                                                                             |
+| Name                              | Feed URL                                                                                               | Path on the site                                                                                                                                |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Wavlake album (12 songs)          | `https://wavlake.com/feed/music/9b936903-2294-4511-ade5-e09c5d405cfe`                                  | `/feeds/aHR0cHM6Ly93YXZsYWtlLmNvbS9mZWVkL211c2ljLzliOTM2OTAzLTIyOTQtNDUxMS1hZGU1LWUwOWM1ZDQwNWNmZQ`                                             |
 | List of the manual check, largest | `https://raw.githubusercontent.com/ChadFarrow/chadf-musicl-playlists/main/docs/MMM-music-playlist.xml` | `/feeds/aHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL0NoYWRGYXJyb3cvY2hhZGYtbXVzaWNsLXBsYXlsaXN0cy9tYWluL2RvY3MvTU1NLW11c2ljLXBsYXlsaXN0LnhtbA` |
 
 ## Steps of one row
 
-1. Open the page of the row on the Vercel preview.
+1. Open the page of the row on `https://pod.monster`.
 2. Press the Play button of the page, or tap the first row. The first member starts.
 3. Open the large player, and seek the first member to about 10 seconds before its end.
 4. Do the condition of the row: lock the phone, put the tab in the background, or turn the screen off.
@@ -54,12 +54,12 @@ The rows use the list of the manual check. Start the first row of the list, or a
 
 ## Largest list (U19 step 3)
 
-Open the largest list on the Vercel preview, scroll to its end, and start a row near the end. While it loads, open a show page in a second browser. The check passes when that show page loads with no error.
+Open the largest list on `https://pod.monster`, scroll to its end, and start a row near the end. While it loads, open a show page in a second browser. The check passes when that show page loads with no error.
 
 Result: open.
 
 ## Result of each case
 
 - Each required row passes. Then KTD14 holds as written.
-- A required row fails. Then the merge waits, and the owner decides with the result. The known fix is one owner of the source: `Media` gives its `<audio>` no `src` prop, and the start function sets `element.src`, calls `play()`, and then commits the state (U9 step 8, second result). That change goes into KTD14 in the same pull request.
-- The Android row stays open. The pull request can merge with it open only when the owner says so.
+- A required row fails. Then the owner decides with the result, and the fix goes into a follow-up pull request. The known fix is one owner of the source: `Media` gives its `<audio>` no `src` prop, and the start function sets `element.src`, calls `play()`, and then commits the state (U9 step 8, second result). That change also updates KTD14 in the plan.
+- The Android row stays open. It can stay open only when the owner says so.

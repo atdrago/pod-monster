@@ -20,9 +20,9 @@ execution: code
 - **Stop conditions:** A run stops and reports to the owner in each of these cases.
   - U1 finds that no lookup of an episode by feed guid works (KTD5).
   - U1 finds that more than half of the entries of the largest real list answer `unavailable`. That result means a wrong lookup, or a decision of the owner that cannot hold.
-  - A required device row of U15 or U19 fails on the Vercel preview. The merge then waits, and the owner decides with the result.
+  - A required device row of U15 or U19 fails on pod.monster after the merge. The owner then decides with the result, and the fix goes into a follow-up pull request.
   - The run finds evidence that a decision marked `session-settled` cannot work. The report names the decision, the evidence, and the token `settled-decision-invalidated`.
-- **Open blockers:** None. The device rows of U15 and U19 are steps of the owner on the Vercel preview, before the merge.
+- **Open blockers:** None. The device rows of U15 and U19 are steps of the owner on pod.monster, after the merge.
 
 ---
 
@@ -51,7 +51,7 @@ The site is the player for each person without the app: a person with a share li
 - **At an advance, the page and its address stay, and only the player shows the new member.** (session-settled: user-approved, chosen over a page that follows the player, as the now-playing page of the app does: the site has no such page.) Governs R35.
 - **A list feed that is a Private feed sends the guids of its entries to Podcast Index, and never its URL.** (session-settled: user-approved, chosen over no entry lookup for a Private feed: the app does the same.) Governs R21.
 - **Play-through must pass for each kind of visitor: a desktop tab, an Android phone, and a locked iPhone in Safari.** The owner named each of these visitors as a user of the site. Governs R32.
-- **The device check runs on the real player, on the Vercel preview of the pull request, before the merge.** A failed required row stops the merge, and the owner then decides with the result. A browser can refuse a start with no touch, and only a device shows that. The check page of U9 had a use only while phase 2 shipped before the player changes. Governs R32, R33.
+- **The device check runs on the real player, on pod.monster, after the merge.** (owner, 2026-12-04, chosen over a check on the Vercel preview before the merge: the preview cannot reach Podcast Index.) For a failed required row, the owner decides with the result, and the fix goes into a follow-up pull request. A browser can refuse a start with no touch, and only a device shows that. The check page of U9 had a use only while phase 2 shipped before the player changes. Governs R32, R33.
 - **An album plays through from phase 2, and a list from phase 3.** A list order starts only at a play row (R27), and play rows come in phase 3.
 - **A list page and an album page have a Play button.** (session-settled: user-directed on 2026-12-03, after the check of the list page of phase 1. Chosen over no such button.) The rules are R6 to R10 of the native plan for the fixes of the music pages (see Sources / Research). Governs R52 to R56.
 
@@ -537,13 +537,13 @@ The owner did not confirm these bets. Each one is open to change in review.
 - On the index path, the order of the index answer breaks a tie of R17, because the index gives no feed order (KTD11).
 - A given start time wins over the 0:00 rule of R37, for example the time of a share link (U14).
 - The list link of R50 shows only where the link to the episode page shows now: in the large player (U18).
-- The pull request can merge with an open Android row only when the owner says so.
+- The Android row can stay open only when the owner says so.
 
 ### Risks
 
 | Risk                                                                                                                                                                     | Answer of the plan                                                                                                                                                                                                          |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A locked iPhone refuses the start of the next member. WebKit bug 267606 is open since iOS 17.2, and a 2026 thread reports the failure on iOS 27 in a web view.           | The device rows of U15 check the real player on the Vercel preview. A fail stops the merge, as the Product Contract states. R33 gives the visitor one tap to continue.                                                      |
+| A locked iPhone refuses the start of the next member. WebKit bug 267606 is open since iOS 17.2, and a 2026 thread reports the failure on iOS 27 in a web view.           | The device rows of U15 check the real player on pod.monster after the merge. The owner decides on a fail, as the Product Contract states. R33 gives the visitor one tap to continue.                                        |
 | The one audio element changes the start path of each episode: the start time on iOS, the `abort` event, the retry after an error, and the save of the position.          | U10 adds tests of the present behavior first. The owner does the manual rows of U10 on an iPhone.                                                                                                                           |
 | Podcast Index does not document its rate limit, its answer for an unknown guid, or the size limit of the batch call.                                                     | U1 records the answer for an unknown guid, the result of a batch of 25, and each answer with the status 429, before U3 to U5. No step measures the rate limit itself. KTD7 limits the calls, and KTD8 turns the lookup off. |
 | The terms of Podcast Index permit a cached copy only as long as the cache header permits.                                                                                | R23 is the decision of the owner. U1 records the real header. KTD6 bounds the age of an answer that the site serves. Vercel can hold an unread copy until it evicts that copy.                                              |
@@ -1050,11 +1050,11 @@ Each test file sits next to its source file. A test of server code or of the pac
 - **Files:** `CONCEPTS.md`, `docs/research/locked-phone-advance-check.md` (new).
 - **Approach:**
   1. In `CONCEPTS.md`, check the entries "Album", "Play order", and "Track controls" against the code of phase 2.
-  2. The results document holds the steps of the check and one table for the real player, with the columns of U9 step 6. Its rows are the required rows of U9 step 7, done with the Wavlake album on the Vercel preview. Each row stays open for the owner.
+  2. The results document holds the steps of the check and one table for the real player, with the columns of U9 step 6. Its rows are the required rows of U9 step 7, done with the Wavlake album on pod.monster after the merge. Each row stays open for the owner.
   3. The document states the result of each case, as U9 step 8 states it for the real player.
   4. The pull request body holds the table, each new reference image, and the words of phase 2 for the approval of the owner.
 - **Test scenarios:** Test expectation: none -- the unit changes documents.
-- **Verification:** The full checks of the Verification Contract pass. The owner fills in the table before the merge.
+- **Verification:** The full checks of the Verification Contract pass. The owner fills in the table after the merge.
 
 ### Phase 3: Play rows and the list order
 
@@ -1215,11 +1215,11 @@ Each test file sits next to its source file. A test of server code or of the pac
 - **Files:** `CONCEPTS.md`, `docs/research/locked-phone-advance-check.md`.
 - **Approach:**
   1. `CONCEPTS.md`: check the entries "Play row", "Play order", and "List entry" against the code of phase 3, and add the Play button of a page.
-  2. The results document gets a second table for a list. The owner does the rows on the Vercel preview with the list of the manual check: a locked iPhone, a Mac tab in the background, and an Android phone with the screen off.
-  3. The owner opens the largest real list on the Vercel preview, scrolls to its end, and starts a row near the end. While it loads, the owner opens a show page in a second browser, and that page loads with no error.
+  2. The results document gets a second table for a list. The owner does the rows on pod.monster after the merge, with the list of the manual check: a locked iPhone, a Mac tab in the background, and an Android phone with the screen off.
+  3. The owner opens the largest real list on pod.monster after the merge, scrolls to its end, and starts a row near the end. While it loads, the owner opens a show page in a second browser, and that page loads with no error.
   4. The pull request body holds the second table, the result of step 3, each new reference image, and the words of phase 3 for the approval of the owner.
 - **Test scenarios:** Test expectation: none -- the unit changes documents.
-- **Verification:** The owner fills in the second table and records the result of step 3, before the merge.
+- **Verification:** The owner fills in the second table and records the result of step 3, after the merge.
 
 ---
 
@@ -1259,7 +1259,7 @@ Run each command from the project root, after each unit. Fix each failure before
 
 **Phase 2**
 
-- `docs/research/locked-phone-advance-check.md` holds a pass for each required row of U15 before the merge. An open Android row needs the word of the owner.
+- `docs/research/locked-phone-advance-check.md` holds a pass for each required row of U15 after the merge. An open Android row needs the word of the owner.
 
 **Phase 3**
 

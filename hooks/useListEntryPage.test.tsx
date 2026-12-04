@@ -177,7 +177,10 @@ describe('useListEntryPage', () => {
       await advanceTime(1);
 
       expect(fetchListEntries).toHaveBeenCalledOnce();
-      expect(fetchListEntries).toHaveBeenCalledWith(PAIRS);
+      expect(fetchListEntries).toHaveBeenCalledWith(
+        PAIRS,
+        expect.any(AbortSignal),
+      );
       expect(result.current.data).toEqual([EPISODE_A, UNAVAILABLE, EPISODE_C]);
     });
 
@@ -196,6 +199,23 @@ describe('useListEntryPage', () => {
     });
   });
 
+  describe('unmount', () => {
+    it('should abort the request of the page when the block unmounts', async () => {
+      const pendingAnswers = Promise.withResolvers<Array<ListEntryAnswer>>();
+
+      vi.mocked(fetchListEntries).mockReturnValue(pendingAnswers.promise);
+
+      const { unmount } = await renderAnsweredListEntryPage();
+      const [, signal] = vi.mocked(fetchListEntries).mock.calls[0] ?? [];
+
+      expect(signal?.aborted).toBe(false);
+
+      unmount();
+
+      expect(signal?.aborted).toBe(true);
+    });
+  });
+
   describe('retry entries', () => {
     it('should ask again for only the retry pairs after 5 seconds, and merge the answers by position', async () => {
       vi.mocked(fetchListEntries)
@@ -211,7 +231,10 @@ describe('useListEntryPage', () => {
       await advanceTime(1);
 
       expect(fetchListEntries).toHaveBeenCalledTimes(2);
-      expect(fetchListEntries).toHaveBeenLastCalledWith([PAIRS[1], PAIRS[2]]);
+      expect(fetchListEntries).toHaveBeenLastCalledWith(
+        [PAIRS[1], PAIRS[2]],
+        expect.any(AbortSignal),
+      );
       expect(result.current.data).toEqual([EPISODE_A, UNAVAILABLE, RETRY]);
     });
 
@@ -231,7 +254,10 @@ describe('useListEntryPage', () => {
       await advanceTime(1);
 
       expect(fetchListEntries).toHaveBeenCalledTimes(3);
-      expect(fetchListEntries).toHaveBeenLastCalledWith([PAIRS[2]]);
+      expect(fetchListEntries).toHaveBeenLastCalledWith(
+        [PAIRS[2]],
+        expect.any(AbortSignal),
+      );
 
       await advanceTime(600_000);
 
@@ -264,7 +290,10 @@ describe('useListEntryPage', () => {
       await act(() => result.current.refetch());
 
       expect(fetchListEntries).toHaveBeenCalledTimes(2);
-      expect(fetchListEntries).toHaveBeenLastCalledWith([PAIRS[1]]);
+      expect(fetchListEntries).toHaveBeenLastCalledWith(
+        [PAIRS[1]],
+        expect.any(AbortSignal),
+      );
       expect(result.current.data).toEqual([EPISODE_A, UNAVAILABLE, EPISODE_C]);
     });
   });
@@ -289,7 +318,10 @@ describe('useListEntryPage', () => {
       await advanceTime(5000);
 
       expect(fetchListEntries).toHaveBeenCalledTimes(2);
-      expect(fetchListEntries).toHaveBeenLastCalledWith(PAIRS);
+      expect(fetchListEntries).toHaveBeenLastCalledWith(
+        PAIRS,
+        expect.any(AbortSignal),
+      );
 
       await advanceTime(15_000);
 
@@ -335,7 +367,10 @@ describe('useListEntryPage', () => {
       await advanceTime(0);
 
       expect(fetchListEntries).toHaveBeenCalledTimes(2);
-      expect(fetchListEntries).toHaveBeenLastCalledWith(newPairs);
+      expect(fetchListEntries).toHaveBeenLastCalledWith(
+        newPairs,
+        expect.any(AbortSignal),
+      );
       expect(result.current.data).toEqual([UNAVAILABLE]);
       expect(queryClient.getQueryData(['listEntries', REVISION, 0])).toEqual([
         EPISODE_A,

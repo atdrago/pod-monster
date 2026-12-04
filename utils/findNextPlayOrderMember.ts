@@ -1,8 +1,7 @@
-import type { QueryClient } from '@tanstack/react-query';
+import { isCancelledError, type QueryClient } from '@tanstack/react-query';
 
 import type { StartEpisodeOptions } from 'contexts/MediaContext';
 import {
-  LIST_ENTRY_PAGE_SIZE,
   listEntryPageOffset,
   listEntryPageQueryOptions,
 } from 'hooks/useListEntryPage';
@@ -12,6 +11,7 @@ import type {
   ListPlayOrderSource,
   PlayOrderSource,
 } from 'types/PlayOrderSource';
+import { LIST_ENTRY_PAGE_SIZE } from 'utils/listEntryPageSize';
 import type { EpisodeReference } from 'utils/paths';
 import {
   albumOrderPosition,
@@ -264,7 +264,14 @@ async function scanListOrder(
         await queryClient.fetchQuery(
           isRecheck ? { ...pageQueryOptions, staleTime: 0 } : pageQueryOptions,
         );
-      } catch {
+      } catch (error) {
+        // A page request stops when the visitor leaves the list page, also a
+        // request that the scan waits for. The scan then asks again, and the
+        // new request counts.
+        if (isCancelledError(error) && isCurrent()) {
+          continue;
+        }
+
         // A failed recheck counts as the one more request. A page that did not
         // load leaves the scan with no data.
         if (!isRecheck) {

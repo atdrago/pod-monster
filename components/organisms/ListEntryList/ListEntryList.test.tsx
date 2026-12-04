@@ -635,7 +635,10 @@ describe('ListEntryList', () => {
       await advanceTime(10_000);
 
       expect(fetchListEntries).toHaveBeenCalledOnce();
-      expect(fetchListEntries).toHaveBeenCalledWith(pairs.slice(0, 25));
+      expect(fetchListEntries).toHaveBeenCalledWith(
+        pairs.slice(0, 25),
+        expect.any(AbortSignal),
+      );
 
       setIsNearViewport(secondBlock, true);
       await advanceTime(299);
@@ -645,7 +648,10 @@ describe('ListEntryList', () => {
       await advanceTime(1);
 
       expect(fetchListEntries).toHaveBeenCalledTimes(2);
-      expect(fetchListEntries).toHaveBeenLastCalledWith(pairs.slice(25));
+      expect(fetchListEntries).toHaveBeenLastCalledWith(
+        pairs.slice(25),
+        expect.any(AbortSignal),
+      );
       expect(screen.getAllByText(UNAVAILABLE_TEXT)).toHaveLength(30);
     });
 
@@ -745,7 +751,10 @@ describe('ListEntryList', () => {
         await advanceTime(0);
 
         expect(fetchListEntries).toHaveBeenCalledTimes(2);
-        expect(fetchListEntries).toHaveBeenLastCalledWith([pairs[1]]);
+        expect(fetchListEntries).toHaveBeenLastCalledWith(
+          [pairs[1]],
+          expect.any(AbortSignal),
+        );
         expect(
           screen.getByRole('link', { name: 'Example Show 2' }),
         ).toBeVisible();
@@ -869,7 +878,10 @@ describe('ListEntryList', () => {
 
       await answerBlock(newBlock);
 
-      expect(fetchListEntries).toHaveBeenLastCalledWith(newPairs);
+      expect(fetchListEntries).toHaveBeenLastCalledWith(
+        newPairs,
+        expect.any(AbortSignal),
+      );
       expect(screen.queryByText('Episode 1')).not.toBeInTheDocument();
       expect(screen.queryByText(UNAVAILABLE_TEXT)).not.toBeInTheDocument();
       expect(
@@ -1279,7 +1291,10 @@ describe('ListEntryList', () => {
       await waitFor(() => expect(playButton).toBeEnabled());
 
       expect(fetchListEntries).toHaveBeenCalledOnce();
-      expect(fetchListEntries).toHaveBeenCalledWith(createPairs(27).slice(25));
+      expect(fetchListEntries).toHaveBeenCalledWith(
+        createPairs(27).slice(25),
+        expect.any(AbortSignal),
+      );
       expect(screen.getByText('Episode 3')).toBeVisible();
 
       await act(async () => {

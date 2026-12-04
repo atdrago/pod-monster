@@ -12,22 +12,40 @@ const MAX_REQUESTS_IN_FLIGHT = 2;
 let requestsInFlightCount = 0;
 const waitingRequestStarts: Array<() => void> = [];
 
-async function waitForRequestSlot(): Promise<void> {
+async function waitForRequestSlot(signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+
   if (requestsInFlightCount < MAX_REQUESTS_IN_FLIGHT) {
     requestsInFlightCount += 1;
 
     return;
   }
 
-  await new Promise<void>((resolve) => {
+  await new Promise<void>((resolve, reject) => {
     waitingRequestStarts.push(resolve);
+    signal.addEventListener(
+      'abort',
+      () => {
+        const waitingIndex = waitingRequestStarts.indexOf(resolve);
+
+        // A request that has its slot stops through the signal of `fetch`.
+        if (waitingIndex === -1) {
+          return;
+        }
+
+        waitingRequestStarts.splice(waitingIndex, 1);
+        reject(signal.reason);
+      },
+      { once: true },
+    );
   });
 }
 
-// A freed slot goes to the request that waited longest. The count stays the
-// same, because that request takes the slot.
+// A freed slot goes to the newest waiting request. The block that asked last
+// is usually the block in view, and the blocks that the visitor scrolled past
+// wait. The count stays the same, because that request takes the slot.
 function releaseRequestSlot(): void {
-  const startNextRequest = waitingRequestStarts.shift();
+  const startNextRequest = waitingRequestStarts.pop();
 
   if (startNextRequest === undefined) {
     requestsInFlightCount -= 1;
@@ -38,17 +56,19 @@ function releaseRequestSlot(): void {
 
 /**
  * Asks the route for the answers of one page of entries of a list feed. The
- * answers have the order of the pairs.
+ * answers have the order of the pairs. When `signal` aborts, a waiting request
+ * leaves the queue, and a request in flight stops.
  */
 export const fetchListEntries = async (
   pairs: ReadonlyArray<ListEntryPair>,
+  signal: AbortSignal,
 ): Promise<Array<ListEntryAnswer>> => {
   const listEntriesUrl = new URL(
     '/api/podcasts/list-entries',
     process.env.NEXT_PUBLIC_BASE_URL,
   );
 
-  await waitForRequestSlot();
+  await waitForRequestSlot(signal);
 
   try {
     const { entries } = await request<ListEntriesResponse>(
@@ -57,6 +77,7 @@ export const fetchListEntries = async (
         body: JSON.stringify({ entries: pairs }),
         headers: { 'Content-Type': 'application/json' },
         method: 'POST',
+        signal,
       },
     );
 

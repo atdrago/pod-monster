@@ -15,14 +15,26 @@ const ANSWERS: Array<ListEntryAnswer> = [
 let pendingResponses: Array<PromiseWithResolvers<Response>> = [];
 
 const fetchMock = vi.fn(
-  (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => {
+  (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const pendingResponse = Promise.withResolvers<Response>();
 
     pendingResponses.push(pendingResponse);
+    init?.signal?.addEventListener('abort', () => {
+      pendingResponse.reject(init.signal?.reason);
+    });
 
     return pendingResponse.promise;
   },
 );
+
+/** The pairs of the body of fetch call `callIndex`. */
+function bodyPairsOf(callIndex: number): unknown {
+  return JSON.parse(String(fetchMock.mock.calls[callIndex]?.[1]?.body)).entries;
+}
+
+function pairsOf(name: string): Array<ListEntryPair> {
+  return [{ feedGuid: `feed-${name}`, itemGuid: `item-${name}` }];
+}
 
 function createAnswersResponse() {
   return new Response(JSON.stringify({ entries: ANSWERS }), { status: 200 });
@@ -52,7 +64,10 @@ describe('fetchListEntries', () => {
   });
 
   it('should send the pairs in a JSON POST body and return the answers', async () => {
-    const answersPromise = fetchListEntries(PAIRS);
+    const answersPromise = fetchListEntries(
+      PAIRS,
+      new AbortController().signal,
+    );
 
     await waitForQueuedWork();
     pendingResponses[0]?.resolve(createAnswersResponse());
@@ -72,9 +87,9 @@ describe('fetchListEntries', () => {
 
   it('should start a third request only after one of two requests in flight ends', async () => {
     const answersPromises = [
-      fetchListEntries(PAIRS),
-      fetchListEntries(PAIRS),
-      fetchListEntries(PAIRS),
+      fetchListEntries(PAIRS, new AbortController().signal),
+      fetchListEntries(PAIRS, new AbortController().signal),
+      fetchListEntries(PAIRS, new AbortController().signal),
     ];
 
     await waitForQueuedWork();
@@ -95,8 +110,11 @@ describe('fetchListEntries', () => {
   });
 
   it('should start a waiting request after a request in flight ends with an error', async () => {
-    const failedPromise = fetchListEntries(PAIRS);
-    const otherPromises = [fetchListEntries(PAIRS), fetchListEntries(PAIRS)];
+    const failedPromise = fetchListEntries(PAIRS, new AbortController().signal);
+    const otherPromises = [
+      fetchListEntries(PAIRS, new AbortController().signal),
+      fetchListEntries(PAIRS, new AbortController().signal),
+    ];
 
     await waitForQueuedWork();
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -113,5 +131,98 @@ describe('fetchListEntries', () => {
       ANSWERS,
       ANSWERS,
     ]);
+  });
+
+  it('should give a freed slot to the newest waiting request', async () => {
+    const answersPromises = ['a', 'b', 'c', 'd'].map((name) =>
+      fetchListEntries(pairsOf(name), new AbortController().signal),
+    );
+
+    await waitForQueuedWork();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    pendingResponses[0]?.resolve(createAnswersResponse());
+    await vi.waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+    expect(bodyPairsOf(2)).toEqual(pairsOf('d'));
+
+    pendingResponses[1]?.resolve(createAnswersResponse());
+    await vi.waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+    });
+    expect(bodyPairsOf(3)).toEqual(pairsOf('c'));
+
+    pendingResponses[2]?.resolve(createAnswersResponse());
+    pendingResponses[3]?.resolve(createAnswersResponse());
+    await expect(Promise.all(answersPromises)).resolves.toHaveLength(4);
+  });
+
+  it('should remove a waiting request from the queue when its signal aborts, and send it never', async () => {
+    const waitingRequestController = new AbortController();
+    const answersPromises = [
+      fetchListEntries(pairsOf('a'), new AbortController().signal),
+      fetchListEntries(pairsOf('b'), new AbortController().signal),
+    ];
+    const abortedPromise = fetchListEntries(
+      pairsOf('c'),
+      waitingRequestController.signal,
+    );
+
+    await waitForQueuedWork();
+    waitingRequestController.abort();
+
+    await expect(abortedPromise).rejects.toThrow(
+      waitingRequestController.signal.reason,
+    );
+
+    pendingResponses[0]?.resolve(createAnswersResponse());
+    pendingResponses[1]?.resolve(createAnswersResponse());
+    await expect(Promise.all(answersPromises)).resolves.toHaveLength(2);
+    await waitForQueuedWork();
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('should stop a request in flight when its signal aborts, and give its slot to a waiting request', async () => {
+    const requestInFlightController = new AbortController();
+    const abortedPromise = fetchListEntries(
+      pairsOf('a'),
+      requestInFlightController.signal,
+    );
+    const answersPromises = [
+      fetchListEntries(pairsOf('b'), new AbortController().signal),
+      fetchListEntries(pairsOf('c'), new AbortController().signal),
+    ];
+
+    await waitForQueuedWork();
+    expect(fetchMock.mock.calls[0]?.[1]?.signal).toBe(
+      requestInFlightController.signal,
+    );
+
+    requestInFlightController.abort();
+
+    await expect(abortedPromise).rejects.toThrow(
+      requestInFlightController.signal.reason,
+    );
+    await vi.waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+    expect(bodyPairsOf(2)).toEqual(pairsOf('c'));
+
+    pendingResponses[1]?.resolve(createAnswersResponse());
+    pendingResponses[2]?.resolve(createAnswersResponse());
+    await expect(Promise.all(answersPromises)).resolves.toHaveLength(2);
+  });
+
+  it('should send no request when the signal aborted before the call', async () => {
+    const abortedController = new AbortController();
+
+    abortedController.abort();
+
+    await expect(
+      fetchListEntries(pairsOf('a'), abortedController.signal),
+    ).rejects.toThrow(abortedController.signal.reason);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

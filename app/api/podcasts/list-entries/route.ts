@@ -2,14 +2,12 @@ import { captureMessage } from '@sentry/nextjs';
 import { NextRequest, NextResponse } from 'next/server';
 
 import type { ListEntriesResponse, ListEntryPair } from 'types/ListEntry';
+import { LIST_ENTRY_PAGE_SIZE } from 'utils/listEntryPageSize';
 import { toListEntryPair } from 'utils/server/listEntries';
 import { isRecord } from 'utils/server/podcastIndex';
 import { resolveListEntries } from 'utils/server/resolveListEntries';
 
 import { PRIVATE_CACHE_CONTROL } from '../proxyResponse';
-
-// KTD7. A body with more pairs gets 400.
-const MAX_PAIRS_PER_CALL = 25;
 
 export const maxDuration = 15;
 
@@ -89,7 +87,7 @@ function parsePairs(body: unknown): Array<ListEntryPair> | null {
 
   const entries: Array<unknown> = body.entries;
 
-  if (entries.length === 0 || entries.length > MAX_PAIRS_PER_CALL) {
+  if (entries.length === 0 || entries.length > LIST_ENTRY_PAGE_SIZE) {
     return null;
   }
 

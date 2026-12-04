@@ -1,5 +1,6 @@
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 
+import { listEntryPageQueryOptions } from 'hooks/useListEntryPage';
 import { fetchListEntries } from 'rest/fetchListEntries';
 import type {
   ListEntryAnswer,
@@ -412,7 +413,10 @@ describe('findNextListMember', () => {
       findNextListMember(createScan(queryClient, listOrderAt(24), source)),
     ).resolves.toEqual(listMemberAt(70));
     expect(requestCounts).toMatchObject({ maxInFlight: 1, total: 1 });
-    expect(fetchListEntries).toHaveBeenCalledWith(source.entries.slice(50, 75));
+    expect(fetchListEntries).toHaveBeenCalledWith(
+      source.entries.slice(50, 75),
+      expect.any(AbortSignal),
+    );
     expect(queryClient.getQueryData(['listEntries', REVISION, 50])).toEqual([
       ...Array.from({ length: 20 }, () => SHOW_ANSWER),
       ...Array.from({ length: 5 }, (_, index) => episodeAnswerAt(70 + index)),
@@ -447,7 +451,10 @@ describe('findNextListMember', () => {
       findNextListMember(createScan(queryClient, listOrderAt(2), source)),
     ).resolves.toEqual(listMemberAt(3));
     expect(requestCounts.total).toBe(1);
-    expect(fetchListEntries).toHaveBeenCalledWith([pairAt(3)]);
+    expect(fetchListEntries).toHaveBeenCalledWith(
+      [pairAt(3)],
+      expect.any(AbortSignal),
+    );
   });
 
   it('should skip a retry entry after a second retry answer, and send no more request for its page', async () => {
@@ -466,7 +473,10 @@ describe('findNextListMember', () => {
       ),
     ).resolves.toEqual(listMemberAt(4));
     expect(requestCounts.total).toBe(1);
-    expect(fetchListEntries).toHaveBeenCalledWith([pairAt(3), pairAt(6)]);
+    expect(fetchListEntries).toHaveBeenCalledWith(
+      [pairAt(3), pairAt(6)],
+      expect.any(AbortSignal),
+    );
 
     await expect(
       findNextListMember(
@@ -486,6 +496,43 @@ describe('findNextListMember', () => {
       findNextListMember(createScan(queryClient, listOrderAt(24), source)),
     ).resolves.toEqual({ kind: 'unknown' });
     expect(fetchListEntries).toHaveBeenCalledOnce();
+  });
+
+  it('should ask again for a page when the list page closes during the request of the scan', async () => {
+    const source = createListSource(30);
+    const pageObserver = new QueryObserver(queryClient, {
+      ...listEntryPageQueryOptions({
+        offset: 25,
+        pairs: source.entries.slice(25),
+        revision: REVISION,
+      }),
+      enabled: false,
+    });
+    const unsubscribePage = pageObserver.subscribe(() => {});
+
+    vi.mocked(fetchListEntries)
+      .mockImplementationOnce(
+        (_pairs, signal) =>
+          new Promise((_resolve, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason));
+          }),
+      )
+      .mockImplementationOnce(async (pairs) =>
+        pairs.map((_, index) => episodeAnswerAt(25 + index)),
+      );
+    seedPages(queryClient, source, {}, [0]);
+
+    const memberPromise = findNextListMember(
+      createScan(queryClient, listOrderAt(24), source),
+    );
+
+    await vi.waitFor(() => {
+      expect(fetchListEntries).toHaveBeenCalledOnce();
+    });
+    unsubscribePage();
+
+    await expect(memberPromise).resolves.toEqual(listMemberAt(25));
+    expect(fetchListEntries).toHaveBeenCalledTimes(2);
   });
 
   it('should scan from the nearest position of the pair in a list with a new revision', async () => {

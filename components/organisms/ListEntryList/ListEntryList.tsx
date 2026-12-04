@@ -17,7 +17,6 @@ import { useMediaPlaybackContext } from 'contexts/MediaContext';
 import { PagePlayContext } from 'contexts/PagePlayContext';
 import { useSettingsContext } from 'contexts/SettingsContext';
 import {
-  LIST_ENTRY_PAGE_SIZE,
   listEntryPageOffset,
   listEntryPageQueryOptions,
   useListEntryPage,
@@ -26,6 +25,7 @@ import { usePlayRowControl } from 'hooks/usePlayRowControl';
 import { playOrderSourceQueryOptions } from 'rest/fetchPlayOrderSource';
 import type { FeedList, ListEntryAnswer, ListEntryShow } from 'types/ListEntry';
 import type { PodcastFeed } from 'types/PodcastFeed';
+import { LIST_ENTRY_PAGE_SIZE } from 'utils/listEntryPageSize';
 import { buildListEntrySourceLine } from 'utils/listEntrySourceLine';
 import { getRowsHeading, LIST_WORDS } from 'utils/mediumWords';
 import { buildPagePlayControl } from 'utils/pagePlayControl';

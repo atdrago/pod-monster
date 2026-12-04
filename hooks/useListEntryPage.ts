@@ -3,6 +3,7 @@ import { type RefObject, useEffect, useState } from 'react';
 
 import { fetchListEntries } from 'rest/fetchListEntries';
 import type { FeedList, ListEntryAnswer } from 'types/ListEntry';
+import { LIST_ENTRY_PAGE_SIZE } from 'utils/listEntryPageSize';
 
 interface ListEntryPageOptions extends Pick<FeedList, 'pairs' | 'revision'> {
   /** The position of the first pair of the page in the list. */
@@ -13,9 +14,6 @@ interface UseListEntryPageOptions extends ListEntryPageOptions {
   /** The element that holds the rows of the page. */
   blockRef: RefObject<Element | null>;
 }
-
-// KTD7. One call of the route takes at most 25 pairs.
-export const LIST_ENTRY_PAGE_SIZE = 25;
 
 // KTD7. A block that scrolls past in less time asks nothing.
 const NEAR_VIEWPORT_DELAY_MILLISECONDS = 300;
@@ -38,7 +36,8 @@ export function listEntryPageOffset(position: number): number {
  * (KTD23). `pairs` are the pairs of the page only.
  *
  * A later request sends only the pairs that answered `retry`. The query never
- * goes stale, and it asks again only when a caller asks for it.
+ * goes stale, and it asks again only when a caller asks for it. When the list
+ * page closes, its waiting and running requests stop.
  */
 export const listEntryPageQueryOptions = ({
   offset,
@@ -46,7 +45,7 @@ export const listEntryPageQueryOptions = ({
   revision,
 }: ListEntryPageOptions) =>
   queryOptions({
-    queryFn: async ({ client, queryKey }) => {
+    queryFn: async ({ client, queryKey, signal }) => {
       const previousAnswers =
         client.getQueryData<Array<ListEntryAnswer>>(queryKey);
       const askedPositions = pairs.flatMap((_, position) => {
@@ -58,6 +57,7 @@ export const listEntryPageQueryOptions = ({
       });
       const newAnswers = await fetchListEntries(
         askedPositions.map((position) => pairs[position]),
+        signal,
       );
 
       // A position with no answer is `retry`, so each later position keeps its
