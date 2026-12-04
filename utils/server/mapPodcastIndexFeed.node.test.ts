@@ -113,12 +113,51 @@ describe('mapPodcastIndexFeed', () => {
           url: 'https://example.com/donate',
         },
         image: 'https://example.com/show.jpg',
+        isMusicList: false,
         isSerial: true,
         link: 'https://example.com/show',
+        mediumKind: 'standard',
         podcastIndexId: 920666,
         title: 'Show Title',
         url: FEED_URL,
       });
+    });
+
+    it('should map a medium of music to the music kind', () => {
+      expect(
+        mapPodcastIndexFeed(
+          createPodcastIndexFeed({ medium: 'music' }),
+          FEED_URL,
+        ),
+      ).toMatchObject({ isMusicList: false, mediumKind: 'music' });
+    });
+
+    it('should map a medium of musicL to the list kind and a music list', () => {
+      expect(
+        mapPodcastIndexFeed(
+          createPodcastIndexFeed({ medium: ' MUSICL ' }),
+          FEED_URL,
+        ),
+      ).toMatchObject({ isMusicList: true, mediumKind: 'list' });
+    });
+
+    it('should map a medium of podcastL to the list kind and not a music list', () => {
+      expect(
+        mapPodcastIndexFeed(
+          createPodcastIndexFeed({ medium: 'podcastL' }),
+          FEED_URL,
+        ),
+      ).toMatchObject({ isMusicList: false, mediumKind: 'list' });
+    });
+
+    it('should map no medium and a null medium to the standard kind', () => {
+      expect(MAPPED_FEED).toMatchObject({
+        isMusicList: false,
+        mediumKind: 'standard',
+      });
+      expect(
+        mapPodcastIndexFeed(createPodcastIndexFeed({ medium: null }), FEED_URL),
+      ).toMatchObject({ isMusicList: false, mediumKind: 'standard' });
     });
 
     it('should keep the requested feed URL, not the URL that Podcast Index stores', () => {
@@ -193,7 +232,9 @@ describe('mapPodcastIndexFeed', () => {
         episodeNumber: 3,
         episodeType: 'full',
         explicit: true,
+        feedAuthor: 'Show Author',
         feedImage: 'https://example.com/show.jpg',
+        feedMediumKind: 'standard',
         feedTitle: 'Show Title',
         feedUrl: FEED_URL,
         identity: 'episode-1',
@@ -213,6 +254,25 @@ describe('mapPodcastIndexFeed', () => {
           { type: 'text/vtt', url: 'https://example.com/1/transcript.vtt' },
         ],
       });
+    });
+
+    it('should give the episode the medium kind and the author of its show', () => {
+      expect(
+        mapPodcastIndexEpisode(createPodcastIndexEpisode(), {
+          ...MAPPED_FEED,
+          author: 'Album Artist',
+          mediumKind: 'music',
+        }),
+      ).toMatchObject({ feedAuthor: 'Album Artist', feedMediumKind: 'music' });
+    });
+
+    it('should give the episode no feed author when the show has no author', () => {
+      expect(
+        mapPodcastIndexEpisode(createPodcastIndexEpisode(), {
+          ...MAPPED_FEED,
+          author: undefined,
+        })?.feedAuthor,
+      ).toBeUndefined();
     });
 
     it('should map an episode of episodes/byfeedid, which has no persons and no transcripts', () => {

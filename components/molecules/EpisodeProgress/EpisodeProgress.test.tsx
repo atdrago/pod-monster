@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   act,
   render,
@@ -5,9 +6,10 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
-import type { PropsWithChildren } from 'react';
+import { Profiler, type PropsWithChildren } from 'react';
 import { commands } from 'vitest/browser';
 
+import { MediaProvider, useMediaContext } from 'contexts/MediaContext';
 import { SettingsProvider, useSettingsContext } from 'contexts/SettingsContext';
 import type { PodcastEpisode } from 'types/PodcastFeed';
 import { longDateTimeFormat } from 'utils/date';
@@ -55,6 +57,41 @@ async function renderEpisodeProgress(
 
   await waitFor(() =>
     expect(rendered.result.current.isDoneHydratingFromIdb).toBe(true),
+  );
+
+  return rendered;
+}
+
+/**
+ * Renders the progress with the player. Each render of the progress adds one
+ * phase to `renderPhases`.
+ */
+async function renderEpisodeProgressWithPlayer(renderPhases: Array<string>) {
+  const rendered = renderHook(
+    () => ({ media: useMediaContext(), settings: useSettingsContext() }),
+    {
+      wrapper: ({ children }: PropsWithChildren) => (
+        <QueryClientProvider client={new QueryClient()}>
+          <SettingsProvider>
+            <MediaProvider>
+              {children}
+              <Profiler
+                id="progress"
+                onRender={(_, phase) => {
+                  renderPhases.push(phase);
+                }}
+              >
+                <EpisodeProgress episode={EPISODE} />
+              </Profiler>
+            </MediaProvider>
+          </SettingsProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
+
+  await waitFor(() =>
+    expect(rendered.result.current.settings.isDoneHydratingFromIdb).toBe(true),
   );
 
   return rendered;
@@ -133,6 +170,37 @@ describe('EpisodeProgress', () => {
 
     expect(screen.queryByText(/2026/)).toBeNull();
     expect(screen.getByText('01:00:00')).toBeVisible();
+  });
+
+  it('should highlight the bar of the episode in the player', async () => {
+    const { result } = await renderEpisodeProgressWithPlayer([]);
+
+    expect(document.querySelector('.bg-foreground')).toBeNull();
+
+    act(() => {
+      result.current.media.setFeedUrl(FEED_URL);
+      result.current.media.setEpisodeIdentity(GUID);
+    });
+
+    expect(document.querySelector('.bg-foreground')).toBeInTheDocument();
+  });
+
+  it('should not render at a change of the position of the player', async () => {
+    const renderPhases: Array<string> = [];
+    const { result } = await renderEpisodeProgressWithPlayer(renderPhases);
+
+    act(() => {
+      result.current.media.setFeedUrl(FEED_URL);
+      result.current.media.setEpisodeIdentity(GUID);
+    });
+    renderPhases.length = 0;
+
+    act(() => {
+      result.current.media.setMediaPlayerCurrentTime(42);
+    });
+
+    expect(result.current.media.mediaPlayerCurrentTime).toBe(42);
+    expect(renderPhases).toEqual([]);
   });
 
   it('should render the date, an empty bar, and the length', async () => {

@@ -1,7 +1,9 @@
+export { episodeByFeedGuid } from './episodeByFeedGuid';
 export { episodeByGuid } from './episodeByGuid';
 export { episodeById } from './episodeById';
 export { episodesByFeedId } from './episodesByFeedId';
 export { getHeaders } from './getHeaders';
+export { podcastsBatchByGuid } from './podcastsBatchByGuid';
 export { podcastsByFeedId } from './podcastsByFeedId';
 export { podcastsByFeedUrl } from './podcastsByFeedUrl';
 export { searchByTerm } from './searchByTerm';
@@ -9,3 +11,4 @@ export { getAuthValues } from './getAuthValues';
 export { NetworkError } from './utils/request';
 export * from './types';
 export type { Episode } from './episodesByFeedId';
+export type { PodcastsBatchByGuidResponse } from './podcastsBatchByGuid';

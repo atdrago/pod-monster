@@ -27,6 +27,7 @@ const EPISODE: PodcastEpisode = {
   enclosureType: 'audio/mpeg',
   enclosureUrl: 'https://example.com/episode-1.mp3',
   feedImage: 'https://example.com/feed.jpg',
+  feedMediumKind: 'standard',
   feedTitle: 'Example Show',
   feedUrl: 'https://example.com/members/feed.xml?token=Secret123',
   identity: 'episode-1',
@@ -202,6 +203,18 @@ describe('EpisodePlayButton', () => {
       expect(screen.getByLabelText('Play podcast')).toBeVisible(),
     );
     expect(onPlay).toHaveBeenCalledOnce();
+  });
+
+  it('should read "Play song" and "Pause song" for an episode of an album', async () => {
+    await renderEpisodePlayButton({ ...EPISODE, feedMediumKind: 'music' });
+
+    expect(screen.queryByLabelText('Play podcast')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Play song'));
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Pause song')).toBeVisible(),
+    );
   });
 
   it('should show the explicit icon only for an explicit episode', async () => {

@@ -1,116 +1,138 @@
 'use client';
 
-import Link from 'next/link';
-import { useState } from 'react';
+import { type PropsWithChildren, type ReactNode, useState } from 'react';
 
 import { Checkbox } from 'components/atoms/Checkbox';
-import { Artwork } from 'components/atoms/Artwork';
-import { Icon } from 'components/atoms/Icon';
-import { Badge } from 'components/atoms/Badge';
 import { Typography } from 'components/atoms/Typography';
 import { Stack } from 'components/layouts/Stack';
-import { EpisodeProgress } from 'components/molecules/EpisodeProgress';
-import ExplicitIcon from 'icons/explicit.svg';
-import type { PodcastEpisode } from 'types/PodcastFeed';
-import { getEpisodePath } from 'utils/paths';
+import { EpisodeRow } from 'components/molecules/EpisodeRow';
+import { useMediaPlaybackContext } from 'contexts/MediaContext';
+import { PagePlayContext } from 'contexts/PagePlayContext';
+import { useSettingsContext } from 'contexts/SettingsContext';
+import { usePlayRowControl } from 'hooks/usePlayRowControl';
+import type { MediumKind } from 'utils/mediumKind';
+import { getRowsHeading } from 'utils/mediumWords';
+import { buildPagePlayControl } from 'utils/pagePlayControl';
+import {
+  getPlayerMark,
+  hasPlayableFile,
+  isPlayRow,
+  isTrackRow,
+} from 'utils/playRow';
 
 interface EpisodeListProps {
-  episodes: Array<
-    Pick<
-      PodcastEpisode,
-      | 'datePublished'
-      | 'duration'
-      | 'episodeType'
-      | 'explicit'
-      | 'feedImage'
-      | 'feedUrl'
-      | 'identity'
-      | 'image'
-      | 'title'
-    >
-  >;
+  className?: string;
+  episodes: Array<Parameters<typeof EpisodeRow>[0]['episode']>;
+  /**
+   * The header of the show page. The list renders it before the rows. An
+   * album renders it inside `PagePlayContext`, so the Play button of the page
+   * reads the rows (KTD26).
+   */
+  header?: ReactNode;
+  /**
+   * The kind of the show. The rows of an album are track rows, with no date
+   * and no progress (R11), and an album shows each song (R17). Each song row
+   * is a play row (R43).
+   */
+  mediumKind: MediumKind;
 }
 
-export const EpisodeList = ({ episodes }: EpisodeListProps) => {
+/**
+ * Gives the Play button of an album page its state (R53 to R56). The target
+ * row is the first song row with the mark, else the first song row with a
+ * playable file. A press runs the path of a tap on that row (KTD27).
+ */
+const AlbumPagePlayProvider = ({
+  children,
+  episodes,
+}: PropsWithChildren<Pick<EpisodeListProps, 'episodes'>>) => {
+  const { getMark, pressPlayRow } = usePlayRowControl();
+  const player = useMediaPlaybackContext();
+  const { isDoneHydratingFromIdb } = useSettingsContext();
+
+  const rows = episodes.map((episode) => ({
+    canPlay: hasPlayableFile(episode),
+    episode,
+    mark: getMark({ episode }),
+    rowId: episode.identity,
+  }));
+  const markedRows = rows.filter(({ mark }) => mark !== 'none');
+  const control = buildPagePlayControl({
+    isSavedPositionPending: !isDoneHydratingFromIdb,
+    isStartInFlight: player.isStartInFlight,
+    markKind: getPlayerMark(player),
+    markedRowIds: markedRows.map(({ rowId }) => rowId),
+    onPlayRequest: async (rowId) => {
+      const targetRow = rows.find((row) => row.rowId === rowId);
+
+      if (targetRow !== undefined) {
+        await pressPlayRow({ episode: targetRow.episode });
+      }
+    },
+    rows,
+  });
+
+  return <PagePlayContext value={control}>{children}</PagePlayContext>;
+};
+
+export const EpisodeList = ({
+  className,
+  episodes,
+  header,
+  mediumKind,
+}: EpisodeListProps) => {
   const [shouldIncludeTrailers, setShouldIncludeTrailers] = useState(false);
 
-  const hasTrailers = episodes.some(
-    ({ episodeType }) => episodeType === 'trailer',
-  );
+  const isAlbum = mediumKind === 'music';
+  const hasTrailers =
+    !isAlbum && episodes.some(({ episodeType }) => episodeType === 'trailer');
 
+  const heading = getRowsHeading({ mediumKind });
   const filteredEpisodes =
     hasTrailers && !shouldIncludeTrailers
       ? episodes.filter(({ episodeType }) => episodeType !== 'trailer')
       : episodes;
 
   return (
-    <Stack space="small">
-      <Stack kind="flexRow">
-        <Typography as="h4" className="font-bold" size="headingSmaller">
-          Episodes
-        </Typography>
-        {hasTrailers ? (
-          <Checkbox
-            checked={shouldIncludeTrailers}
-            onChange={(event) =>
-              setShouldIncludeTrailers(event.currentTarget.checked)
-            }
-          >
-            Include trailers
-          </Checkbox>
-        ) : null}
-      </Stack>
-      {filteredEpisodes.map((episode) => {
-        return (
-          <Stack
-            align="center"
-            as={Link}
-            className="no-underline"
-            href={getEpisodePath({
-              episodeIdentity: episode.identity,
-              feedUrl: episode.feedUrl,
-            })}
-            key={episode.identity}
-            kind="flexRow"
-            space="small"
-          >
-            <Artwork
-              alt=""
-              height={80}
-              shadow={true}
-              src={episode.image || episode.feedImage}
-              width={80}
-            />
-            <Stack
-              space="xsmall"
-              style={{ overflowY: 'hidden', padding: '4px 0' }}
-            >
-              <Stack kind="flexRow" space="xxsmall" align="center">
-                {episode.explicit ? (
-                  <Icon
-                    style={{ verticalAlign: 'middle' }}
-                    as={ExplicitIcon}
-                    size="smallMedium"
-                  />
-                ) : null}{' '}
-                {episode.episodeType === 'trailer' ? (
-                  <Badge>Trailer</Badge>
-                ) : null}
-                <Typography
-                  as="h3"
-                  className="font-bold"
-                  size="headingSmaller"
-                  shouldTrimTextBox={false}
-                  whitespace="ellipsis"
-                >
-                  {episode.title}
-                </Typography>
-              </Stack>
-              <EpisodeProgress episode={episode} />
-            </Stack>
+    <>
+      {/* A standard show has no provider, so its page shows no Play button. */}
+      {isAlbum ? (
+        <AlbumPagePlayProvider episodes={filteredEpisodes}>
+          {header}
+        </AlbumPagePlayProvider>
+      ) : (
+        header
+      )}
+      <Stack className={className} space="small">
+        {heading === undefined ? null : (
+          <Stack kind="flexRow">
+            <Typography as="h4" className="font-bold" size="headingSmaller">
+              {heading}
+            </Typography>
+            {hasTrailers ? (
+              <Checkbox
+                checked={shouldIncludeTrailers}
+                onChange={(event) =>
+                  setShouldIncludeTrailers(event.currentTarget.checked)
+                }
+              >
+                Include trailers
+              </Checkbox>
+            ) : null}
           </Stack>
-        );
-      })}
-    </Stack>
+        )}
+        {filteredEpisodes.map((episode) => (
+          <EpisodeRow
+            episode={episode}
+            isPlayRow={isPlayRow({
+              isListEntry: false,
+              showMediumKind: mediumKind,
+            })}
+            isTrack={isTrackRow({ showMediumKind: mediumKind })}
+            key={episode.identity}
+          />
+        ))}
+      </Stack>
+    </>
   );
 };

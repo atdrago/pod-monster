@@ -90,8 +90,10 @@ describe('parseRssFeed', () => {
         url: 'https://example.com/donate',
       },
       image: 'https://example.com/show.jpg',
+      isMusicList: false,
       isSerial: true,
       link: 'https://example.com/show',
+      mediumKind: 'standard',
       title: 'Show Title',
       url: FEED_URL,
     });
@@ -106,7 +108,9 @@ describe('parseRssFeed', () => {
         episodeNumber: 3,
         episodeType: 'full',
         explicit: false,
+        feedAuthor: 'Show Author',
         feedImage: 'https://example.com/show.jpg',
+        feedMediumKind: 'standard',
         feedTitle: 'Show Title',
         feedUrl: FEED_URL,
         identity: 'episode-1',
@@ -134,6 +138,81 @@ describe('parseRssFeed', () => {
         ],
       },
     ]);
+  });
+
+  describe('medium', () => {
+    const FEED_GUID_A = '917393e3-1b1e-5cef-ace4-edaa54e1f810';
+    const FEED_GUID_B = 'c3b51d93-52b8-5a1c-a9b4-03c3b5e2f6b0';
+    const PODROLL_FEED_GUID = '5e9b4f8a-1c2d-5e3f-8a4b-6c7d8e9f0a1b';
+
+    it('should give the pairs of the remote items of the channel of a musicL feed, and not the pairs of its podroll', () => {
+      const body = createRssFeed(`
+        <podcast:medium>musicL</podcast:medium>
+        <podcast:podroll>
+          <podcast:remoteItem feedGuid="${PODROLL_FEED_GUID}"/>
+        </podcast:podroll>
+        <podcast:remoteItem feedGuid="${FEED_GUID_A}" itemGuid="song-1" feedUrl="https://example.com/a.xml" title="Song 1"/>
+        <podcast:remoteItem feedGuid="${FEED_GUID_B}"/>
+        <podcast:remoteItem feedGuid="${FEED_GUID_A}" itemGuid="song-1"/>
+      `);
+
+      const result = parseRssFeed(body, FEED_URL);
+
+      expect(result).toMatchObject({
+        feed: { isMusicList: true, mediumKind: 'list' },
+        kind: 'feed',
+      });
+      expect(result.kind === 'feed' && result.listPairs).toStrictEqual([
+        { feedGuid: FEED_GUID_A, itemGuid: 'song-1' },
+        { feedGuid: FEED_GUID_B },
+        { feedGuid: FEED_GUID_A, itemGuid: 'song-1' },
+      ]);
+    });
+
+    it('should give a podcastL feed the list kind, and not a music list', () => {
+      const body = createRssFeed(`
+        <podcast:medium> podcastL </podcast:medium>
+        <podcast:remoteItem feedGuid="${FEED_GUID_A}" itemGuid="episode-1"/>
+      `);
+
+      const result = parseRssFeed(body, FEED_URL);
+
+      expect(result).toMatchObject({
+        feed: { isMusicList: false, mediumKind: 'list' },
+        listPairs: [{ feedGuid: FEED_GUID_A, itemGuid: 'episode-1' }],
+      });
+    });
+
+    it('should give a music feed the music kind, and give each episode the kind and the author of the feed', () => {
+      const body = createRssFeed(`
+        <podcast:medium>music</podcast:medium>
+        <itunes:author>Album Artist</itunes:author>
+        ${createItem({ guid: 'song-1' })}
+      `);
+
+      const result = parseRssFeed(body, FEED_URL);
+
+      expect(result).toMatchObject({
+        episodes: [{ feedAuthor: 'Album Artist', feedMediumKind: 'music' }],
+        feed: { isMusicList: false, mediumKind: 'music' },
+        listPairs: [],
+      });
+    });
+
+    it('should give a feed with no medium the standard kind and no pairs, even with remote items in its channel', () => {
+      const body = createRssFeed(`
+        <podcast:remoteItem feedGuid="${FEED_GUID_A}" itemGuid="episode-1"/>
+        ${createItem({ guid: 'episode-1' })}
+      `);
+
+      const result = parseRssFeed(body, FEED_URL);
+
+      expect(result).toMatchObject({
+        episodes: [{ feedAuthor: undefined, feedMediumKind: 'standard' }],
+        feed: { isMusicList: false, mediumKind: 'standard' },
+        listPairs: [],
+      });
+    });
   });
 
   it('should prefer the podcast season and episode numbers over the itunes numbers', () => {

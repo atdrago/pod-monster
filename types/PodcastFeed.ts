@@ -1,3 +1,5 @@
+import type { MediumKind } from 'utils/mediumKind';
+
 interface PodcastFunding {
   message: string;
   url: string;
@@ -30,8 +32,11 @@ export interface PodcastFeed {
   format: 'atom' | 'rss';
   funding?: PodcastFunding;
   image?: string;
+  /** Whether the medium is `musicL`, a list of songs. */
+  isMusicList: boolean;
   isSerial: boolean;
   link?: string;
+  mediumKind: MediumKind;
   podcastIndexId?: number;
   title: string;
   url: string;
@@ -53,7 +58,9 @@ export interface PodcastEpisode {
   episodeNumber?: number;
   episodeType?: string;
   explicit?: boolean;
+  feedAuthor?: string;
   feedImage?: string;
+  feedMediumKind: MediumKind;
   feedTitle: string;
   feedUrl: string;
   /**

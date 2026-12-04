@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { captureMessage } from '@sentry/nextjs';
 import { cache } from 'react';
 
 import {
@@ -7,10 +8,13 @@ import {
   episodesByFeedId,
   type PodcastIndexConfig,
 } from '@atdrago/podcast-index';
+import type { FeedList } from 'types/ListEntry';
 import type { PodcastEpisode, PodcastFeed } from 'types/PodcastFeed';
+import { sortByTrackOrder } from 'utils/albumTrackOrder';
 import { decodeBase64UrlSegment, decodeFeedUrlSegment } from 'utils/base64Url';
 import { isPrivateFeedUrl } from 'utils/isPrivateFeedUrl';
 import { FeedUnavailableError } from 'utils/server/FeedUnavailableError';
+import { computeListRevision } from 'utils/server/listEntries';
 import {
   mapPodcastIndexEpisode,
   mapPodcastIndexFeed,
@@ -23,6 +27,10 @@ import {
   isSuccess,
   logPodcastIndexFailure,
 } from 'utils/server/podcastIndex';
+import {
+  isPodcastIndexPaused,
+  pausePodcastIndexAfterRateLimit,
+} from 'utils/server/podcastIndexPause';
 import {
   safeFetchFeed,
   type SafeFetchFailure,
@@ -42,7 +50,11 @@ interface NotFound {
 }
 
 type LoadShowResult =
-  | (LoadedFeed & { episodes: Array<PodcastEpisode> })
+  | (LoadedFeed & {
+      episodes: Array<PodcastEpisode>;
+      /** Present exactly when the kind of the feed is `list`. */
+      list?: FeedList;
+    })
   | NotFound;
 
 type LoadEpisodeResult = (LoadedFeed & { episode: PodcastEpisode }) | NotFound;
@@ -50,12 +62,29 @@ type LoadEpisodeResult = (LoadedFeed & { episode: PodcastEpisode }) | NotFound;
 type ParsedRssFeed = Extract<ReturnType<typeof parseRssFeed>, { kind: 'feed' }>;
 
 const NOT_FOUND: NotFound = { kind: 'not_found' };
+// The limit of KTD11, the same as the limit of `max` in the API document.
+const ALBUM_SONG_LIMIT = 1000;
 const RSS_SHOW_EPISODE_LIMIT = 100;
 const TRANSIENT_FEED_STATUSES = new Set([408, 429]);
 
 /**
  * Loads a show page from the `/feeds/<feed>` segment. A transient RSS failure
- * throws `FeedUnavailableError`. Any other miss gives the `not_found` result.
+ * throws `FeedUnavailableError`, unless the songs of an album come from
+ * Podcast Index in its place. Any other miss gives the `not_found` result.
+ *
+ * A list feed takes the RSS path, because only the RSS feed holds its entries
+ * (KTD3). An album also takes the RSS path, because Podcast Index gives no
+ * track numbers for its songs (U1). When the loader reads the RSS feed, the
+ * medium of the RSS feed decides the kind. Some hosts refuse the RSS request
+ * of the server, for example with a bot challenge, and a host can time out or
+ * fail. When the server cannot read the RSS feed of a feed that Podcast Index
+ * knows as an album, the songs come from Podcast Index.
+ *
+ * An album gives up to 1,000 songs in Track order (KTD11). A standard show
+ * gives its newest 100 episodes.
+ *
+ * During the pause after a 429 answer, the loader sends no Podcast Index call
+ * and reads the RSS feed.
  */
 export const loadShow = cache(
   async (feedUrlBase64: string): Promise<LoadShowResult> => {
@@ -72,7 +101,11 @@ export const loadShow = cache(
         ? undefined
         : await fetchPodcastIndexFeed(feedUrl, config);
 
-    if (config !== undefined && podcastIndexFeed !== undefined) {
+    if (
+      config !== undefined &&
+      podcastIndexFeed !== undefined &&
+      podcastIndexFeed.mediumKind === 'standard'
+    ) {
       const episodes = await fetchPodcastIndexEpisodes(
         podcastIndexFeed,
         config,
@@ -89,23 +122,47 @@ export const loadShow = cache(
       }
     }
 
-    const rssFeed = await readRssFeed(feedUrl);
+    const rssFeed = await readRssFeedOrLoadAlbum(
+      feedUrl,
+      config !== undefined && podcastIndexFeed?.mediumKind === 'music'
+        ? () => loadAlbumFromPodcastIndex(podcastIndexFeed, config, isPrivate)
+        : undefined,
+    );
 
-    if (rssFeed === undefined) {
-      return NOT_FOUND;
+    if (rssFeed.kind !== 'feed') {
+      return rssFeed;
+    }
+
+    const feed = {
+      ...rssFeed.feed,
+      podcastIndexId: podcastIndexFeed?.podcastIndexId,
+    };
+
+    if (feed.mediumKind === 'list') {
+      return {
+        episodes: [],
+        feed,
+        isPrivate,
+        kind: 'found',
+        list: {
+          pairs: rssFeed.listPairs,
+          revision: computeListRevision(rssFeed.listPairs),
+        },
+        source: 'rss',
+      };
     }
 
     return {
-      episodes: rssFeed.episodes
-        .toSorted(
-          (left, right) =>
-            (right.datePublished ?? 0) - (left.datePublished ?? 0),
-        )
-        .slice(0, RSS_SHOW_EPISODE_LIMIT),
-      feed: {
-        ...rssFeed.feed,
-        podcastIndexId: podcastIndexFeed?.podcastIndexId,
-      },
+      episodes:
+        feed.mediumKind === 'music'
+          ? sortByTrackOrder(rssFeed.episodes).slice(0, ALBUM_SONG_LIMIT)
+          : rssFeed.episodes
+              .toSorted(
+                (left, right) =>
+                  (right.datePublished ?? 0) - (left.datePublished ?? 0),
+              )
+              .slice(0, RSS_SHOW_EPISODE_LIMIT),
+      feed,
       isPrivate,
       kind: 'found',
       source: 'rss',
@@ -117,6 +174,12 @@ export const loadShow = cache(
  * Loads an episode page from the `/feeds/<feed>/episodes/<episode>` segments.
  * The RSS fallback searches every episode of the feed, not only the 100
  * newest.
+ *
+ * A song of an album takes the RSS path. Podcast Index gives no track number
+ * for a song (U1), and the song page shows "Track 3" (R19).
+ *
+ * During the pause after a 429 answer, the loader sends no Podcast Index call
+ * and reads the RSS feed.
  */
 export const loadEpisode = cache(
   async (
@@ -139,7 +202,11 @@ export const loadEpisode = cache(
         ? undefined
         : await fetchPodcastIndexFeed(feedUrl, config);
 
-    if (config !== undefined && podcastIndexFeed !== undefined) {
+    if (
+      config !== undefined &&
+      podcastIndexFeed !== undefined &&
+      podcastIndexFeed.mediumKind !== 'music'
+    ) {
       const episode = await fetchPodcastIndexEpisode(
         identity,
         podcastIndexFeed,
@@ -157,12 +224,28 @@ export const loadEpisode = cache(
       }
     }
 
-    const rssFeed = await readRssFeed(feedUrl);
-    const episode = rssFeed?.episodes.find(
+    const rssFeed = await readRssFeedOrLoadAlbum(
+      feedUrl,
+      config !== undefined && podcastIndexFeed?.mediumKind === 'music'
+        ? () =>
+            loadSongFromPodcastIndex(
+              identity,
+              podcastIndexFeed,
+              config,
+              isPrivate,
+            )
+        : undefined,
+    );
+
+    if (rssFeed.kind !== 'feed') {
+      return rssFeed;
+    }
+
+    const episode = rssFeed.episodes.find(
       (candidate) => candidate.identity === identity,
     );
 
-    if (rssFeed === undefined || episode === undefined) {
+    if (episode === undefined) {
       return NOT_FOUND;
     }
 
@@ -204,6 +287,10 @@ async function fetchPodcastIndexFeed(
   feedUrl: string,
   config: PodcastIndexConfig,
 ): Promise<PodcastFeed | undefined> {
+  if (isPodcastIndexPaused()) {
+    return undefined;
+  }
+
   try {
     const podcastIndexFeed = await fetchPodcastIndexFeedByUrl(feedUrl, config);
 
@@ -211,6 +298,7 @@ async function fetchPodcastIndexFeed(
       ? undefined
       : mapPodcastIndexFeed(podcastIndexFeed, feedUrl);
   } catch (error) {
+    pausePodcastIndexAfterRateLimit(error);
     logPodcastIndexFailure('podcasts/byfeedurl', error);
 
     return undefined;
@@ -225,15 +313,16 @@ async function fetchPodcastIndexFeed(
 async function fetchPodcastIndexEpisodes(
   feed: PodcastFeed,
   config: PodcastIndexConfig,
+  options: Parameters<typeof episodesByFeedId>[1] = {},
 ): Promise<Array<PodcastEpisode> | undefined> {
-  if (feed.podcastIndexId === undefined) {
+  if (feed.podcastIndexId === undefined || isPodcastIndexPaused()) {
     return undefined;
   }
 
   try {
     const response = await episodesByFeedId(
       `${feed.podcastIndexId}`,
-      {},
+      options,
       config,
     );
     const untypedResponse: unknown = response;
@@ -260,6 +349,7 @@ async function fetchPodcastIndexEpisodes(
 
     return episodes.length > 0 ? episodes : undefined;
   } catch (error) {
+    pausePodcastIndexAfterRateLimit(error);
     logPodcastIndexFailure('episodes/byfeedid', error);
 
     return undefined;
@@ -271,6 +361,10 @@ async function fetchPodcastIndexEpisode(
   feed: PodcastFeed,
   config: PodcastIndexConfig,
 ): Promise<PodcastEpisode | undefined> {
+  if (isPodcastIndexPaused()) {
+    return undefined;
+  }
+
   try {
     const response = await episodeByGuid(identity, feed.url, config);
     const untypedResponse: unknown = response;
@@ -285,10 +379,107 @@ async function fetchPodcastIndexEpisode(
 
     return episode?.identity === identity ? episode : undefined;
   } catch (error) {
+    pausePodcastIndexAfterRateLimit(error);
     logPodcastIndexFailure('episodes/byguid', error);
 
     return undefined;
   }
+}
+
+/**
+ * The songs of an album whose RSS feed the server cannot read, from Podcast
+ * Index. Podcast Index can give no track numbers (U1), so the Track order
+ * falls back to the publish dates and to the order of the answer (KTD11).
+ */
+async function loadAlbumFromPodcastIndex(
+  feed: PodcastFeed,
+  config: PodcastIndexConfig,
+  isPrivate: boolean,
+): Promise<LoadShowResult> {
+  const episodes = await fetchPodcastIndexEpisodes(feed, config, {
+    max: ALBUM_SONG_LIMIT,
+  });
+
+  if (episodes === undefined) {
+    return NOT_FOUND;
+  }
+
+  logAlbumRssFallback('show', feed);
+
+  return {
+    episodes: sortByTrackOrder(episodes).slice(0, ALBUM_SONG_LIMIT),
+    feed,
+    isPrivate,
+    kind: 'found',
+    source: 'podcastIndex',
+  };
+}
+
+/** The song of an album whose RSS feed the server cannot read, from Podcast Index. */
+async function loadSongFromPodcastIndex(
+  identity: string,
+  feed: PodcastFeed,
+  config: PodcastIndexConfig,
+  isPrivate: boolean,
+): Promise<LoadEpisodeResult> {
+  const episode = await fetchPodcastIndexEpisode(identity, feed, config);
+
+  if (episode === undefined) {
+    return NOT_FOUND;
+  }
+
+  logAlbumRssFallback('episode', feed);
+
+  return { episode, feed, isPrivate, kind: 'found', source: 'podcastIndex' };
+}
+
+// The guard logs the failure of the RSS read. This event records that a page
+// shows the data of Podcast Index in its place. It holds no feed URL.
+function logAlbumRssFallback(
+  loader: 'episode' | 'show',
+  { podcastIndexId }: Pick<PodcastFeed, 'podcastIndexId'>,
+): void {
+  captureMessage('album_rss_fallback_to_podcast_index', {
+    extra: { loader, podcastIndexId },
+    level: 'warning',
+  });
+}
+
+/**
+ * Reads the RSS feed of a page. When the read fails and `loadAlbum` exists,
+ * the page comes from Podcast Index (KTD11). The fallback also applies to a
+ * transient failure, because an album in publish-date order is better than an
+ * error page. When Podcast Index has no answer, the transient failure throws.
+ */
+async function readRssFeedOrLoadAlbum<
+  TAlbumResult extends LoadEpisodeResult | LoadShowResult,
+>(
+  feedUrl: string,
+  loadAlbum: (() => Promise<TAlbumResult>) | undefined,
+): Promise<TAlbumResult | NotFound | ParsedRssFeed> {
+  let rssFeed: ParsedRssFeed | undefined;
+
+  try {
+    rssFeed = await readRssFeed(feedUrl);
+  } catch (error) {
+    if (!(error instanceof FeedUnavailableError) || loadAlbum === undefined) {
+      throw error;
+    }
+
+    const albumResult = await loadAlbum();
+
+    if (albumResult.kind === 'not_found') {
+      throw error;
+    }
+
+    return albumResult;
+  }
+
+  if (rssFeed !== undefined) {
+    return rssFeed;
+  }
+
+  return loadAlbum === undefined ? NOT_FOUND : await loadAlbum();
 }
 
 /**

@@ -8,6 +8,7 @@ import type {
 
 import type { PodcastEpisode, PodcastFeed } from 'types/PodcastFeed';
 import { getEpisodeIdentity } from 'utils/getEpisodeIdentity';
+import { isMusicListMedium, toMediumKind } from 'utils/mediumKind';
 import { toHttpUrl } from 'utils/toHttpUrl';
 
 // The type of an `episodes/byfeedid` item has no persons and no transcripts.
@@ -53,10 +54,12 @@ export function mapPodcastIndexFeed(
     format: podcastIndexFeed.type === PODCAST_INDEX_ATOM_TYPE ? 'atom' : 'rss',
     funding: toFunding(podcastIndexFeed.funding),
     image: toHttpUrl(podcastIndexFeed.image),
+    isMusicList: isMusicListMedium(podcastIndexFeed.medium),
     isSerial:
       'itunesType' in podcastIndexFeed &&
       podcastIndexFeed.itunesType === 'serial',
     link: toHttpUrl(podcastIndexFeed.link),
+    mediumKind: toMediumKind(podcastIndexFeed.medium),
     podcastIndexId: podcastIndexFeed.id,
     title: toTrimmedText(podcastIndexFeed.title),
     url: feedUrl,
@@ -69,7 +72,7 @@ export function mapPodcastIndexFeed(
  */
 export function mapPodcastIndexEpisode(
   podcastIndexEpisode: PodcastIndexEpisode,
-  feed: Pick<PodcastFeed, 'image' | 'title' | 'url'>,
+  feed: Pick<PodcastFeed, 'author' | 'image' | 'mediumKind' | 'title' | 'url'>,
 ): PodcastEpisode | undefined {
   const identity = getEpisodeIdentity(
     podcastIndexEpisode.guid,
@@ -92,7 +95,9 @@ export function mapPodcastIndexEpisode(
       toText(podcastIndexEpisode.episodeType)?.trim().toLowerCase() ||
       undefined,
     explicit: toExplicit(podcastIndexEpisode.explicit),
+    feedAuthor: feed.author,
     feedImage: toHttpUrl(podcastIndexEpisode.feedImage) ?? feed.image,
+    feedMediumKind: feed.mediumKind,
     feedTitle: feed.title,
     feedUrl: feed.url,
     identity,

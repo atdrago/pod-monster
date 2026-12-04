@@ -157,14 +157,17 @@ export const Media = function MediaRef({
   }, []);
 
   /**
-   * Update the playbackRate whenever it changes
+   * Update the playbackRate whenever it changes. Each load of a file resets
+   * `playbackRate` to `defaultPlaybackRate`, so the effect sets both.
    */
   useEffect(() => {
     if (audioRef.current) {
+      audioRef.current.defaultPlaybackRate = playbackRate;
       audioRef.current.playbackRate = playbackRate;
     }
 
     if (videoRef.current) {
+      videoRef.current.defaultPlaybackRate = playbackRate;
       videoRef.current.playbackRate = playbackRate;
     }
   }, [audioRef, playbackRate, videoRef, src]);
@@ -198,10 +201,12 @@ export const Media = function MediaRef({
           </video>
         </m.div>
       ) : (
+        // The `<audio>` has no `key`. A new file loads in the same element, so
+        // the element that the visitor started can play the next file
+        // (KTD14). Each video file keeps its own `<video>`.
         <audio
           className={`hidden w-full ${className ?? ''}`}
           controls={true}
-          key={src}
           onLoadedData={handleLoadedData}
           onLoadedMetadata={handleLoadedMetaData}
           onSeeking={handleTimeUpdate}

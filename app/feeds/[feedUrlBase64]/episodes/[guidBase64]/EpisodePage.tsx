@@ -38,7 +38,7 @@ import type { Chapter, ImageDimensions } from 'types';
 import type { PodcastEpisode, PodcastFeed } from 'types/PodcastFeed';
 import { checkShareTime } from 'utils/checkShareTime';
 import { longDateTimeFormat } from 'utils/date';
-import { notNullOrUndefined } from 'utils/notNullOrUndefined';
+import { getEpisodeNumberText, getEpisodeWords } from 'utils/mediumWords';
 import { parseTimecode } from 'utils/parseTimecode';
 import { toTitleCase } from 'utils/toTitleCase';
 
@@ -267,6 +267,7 @@ export const EpisodePage = ({
 
   const episodeArtwork =
     currentChapter?.img || episode.image || episode.feedImage;
+  const episodeNumberText = getEpisodeNumberText(episode);
 
   const currentTranscriptIndex =
     transcript &&
@@ -305,7 +306,7 @@ export const EpisodePage = ({
       <Header episode={episode} />
       <Stack as="main" maxWidth="small">
         <Artwork
-          alt="Podcast episode or chapter artwork"
+          alt={getEpisodeWords(episode.feedMediumKind).artworkAltText}
           height={episodeImageDimensions?.height}
           isSquare={episodeImageDimensions && !!hasChapters}
           shadow={true}
@@ -330,23 +331,14 @@ export const EpisodePage = ({
           onPlay={handlePlay}
         />
         <Stack space="medium">
-          {episode.seasonNumber || episode.episodeNumber ? (
+          {episodeNumberText === undefined ? null : (
             <Stack kind="flexRow" space="small">
               <Icon as={TvIcon} size="xsmall" />
               <Typography as="h4" className="font-bold" size="headingSmaller">
-                {[
-                  episode.seasonNumber
-                    ? `Season ${episode.seasonNumber}`
-                    : null,
-                  episode.episodeNumber
-                    ? `Episode ${episode.episodeNumber}`
-                    : null,
-                ]
-                  .filter(notNullOrUndefined)
-                  .join(', ')}
+                {episodeNumberText}
               </Typography>
             </Stack>
-          ) : null}
+          )}
           {episode.episodeType === 'trailer' ? (
             <Stack kind="flexRow" space="small">
               <Icon as={VideoCameraIcon} size="xsmall" />

@@ -110,6 +110,56 @@ describe('request', () => {
     expect(error).not.toHaveProperty('cause');
   });
 
+  it('should keep the retry-after seconds of a 429 answer', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('<html>blocked</html>', {
+        headers: { 'retry-after': '120' },
+        status: 429,
+      }),
+    );
+
+    const error = await catchError(request(REQUEST_URL));
+
+    expect(error).toBeInstanceOf(NetworkError);
+    expect(error).toMatchObject({ retryAfterSeconds: 120, status: 429 });
+  });
+
+  it.each<{ case: string; headers: Record<string, string> }>([
+    { case: 'no header', headers: {} },
+    {
+      case: 'an HTTP date',
+      headers: { 'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT' },
+    },
+    { case: 'a decimal number', headers: { 'retry-after': '1.5' } },
+    { case: 'a negative number', headers: { 'retry-after': '-5' } },
+  ])(
+    'should keep no retry-after seconds for a 429 answer with $case',
+    async ({ headers }) => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response('<html>blocked</html>', { headers, status: 429 }),
+      );
+
+      const error = await catchError(request(REQUEST_URL));
+
+      expect(error).toBeInstanceOf(NetworkError);
+      expect((error as NetworkError).retryAfterSeconds).toBeUndefined();
+    },
+  );
+
+  it('should keep no retry-after seconds for a 500 answer with a retry-after header', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('error', {
+        headers: { 'retry-after': '120' },
+        status: 500,
+      }),
+    );
+
+    const error = await catchError(request(REQUEST_URL));
+
+    expect(error).toBeInstanceOf(NetworkError);
+    expect((error as NetworkError).retryAfterSeconds).toBeUndefined();
+  });
+
   it('should reject with a timeout when the call does not answer in 5 seconds', async () => {
     stubTimeoutSignalOnFakeTimers();
     stubFetchThatNeverAnswers();
