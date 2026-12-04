@@ -666,7 +666,7 @@ describe('feeds show page', () => {
       });
     });
 
-    it('should show the author alone on the page of a list that is not a musicL list', async () => {
+    it('should name the author of a list that is not a musicL list as the maker of a list', async () => {
       await renderListPage({
         ...FEED,
         author: 'Example Author',
@@ -675,7 +675,7 @@ describe('feeds show page', () => {
       });
 
       expect(
-        screen.getByRole('heading', { name: 'Example Author' }),
+        screen.getByRole('heading', { name: 'A List by Example Author' }),
       ).toBeVisible();
     });
   });

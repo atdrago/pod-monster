@@ -45,14 +45,20 @@ describe('mediumWords', () => {
       ).toBe('A Playlist by Chad F');
     });
 
-    it('should give the author alone for each other list, an album, and a standard show', () => {
+    it('should name the author of each other list as the maker of a list', () => {
       expect(
         getAuthorLine({
           author: 'Example Author',
           isMusicList: false,
           mediumKind: 'list',
         }),
-      ).toBe('Example Author');
+      ).toBe('A List by Example Author');
+      expect(
+        getAuthorLine({ author: 'Example Author', mediumKind: 'list' }),
+      ).toBe('A List by Example Author');
+    });
+
+    it('should give the author alone for an album and a standard show', () => {
       expect(
         getAuthorLine({ author: 'Example Author', mediumKind: 'music' }),
       ).toBe('Example Author');

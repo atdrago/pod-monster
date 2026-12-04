@@ -129,8 +129,8 @@ export function getShareSummary({
 }
 
 /**
- * The author line of the header of a show page. The page of a `musicL` list
- * names its author as the maker of a playlist. Each other page shows the
+ * The author line of the header of a show page. The page of a list names its
+ * author as the maker of a playlist or a list. Each other page shows the
  * author alone.
  */
 export function getAuthorLine({
@@ -138,9 +138,13 @@ export function getAuthorLine({
   isMusicList,
   mediumKind,
 }: WordsFeed & Required<Pick<PodcastFeed, 'author'>>): string {
-  return mediumKind === 'list' && isMusicList === true
+  if (mediumKind !== 'list') {
+    return author;
+  }
+
+  return isMusicList === true
     ? `A Playlist by ${author}`
-    : author;
+    : `A List by ${author}`;
 }
 
 /**
