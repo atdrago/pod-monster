@@ -80,8 +80,6 @@ const LIST_ORDER: ListPlayOrder = {
 };
 const { kind: _kind, ...LIST_ENTRY } = LIST_ORDER;
 
-const verdictOf = (member: Track) =>
-  member.enclosureUrl === undefined ? 'skip' : 'play';
 const isPlayable = (member: Track) => member.enclosureUrl !== undefined;
 
 describe('playOrder', () => {
@@ -385,13 +383,13 @@ describe('playOrder', () => {
   describe('nextPlayOrderStep', () => {
     it('should give song 4 after song 3 of 12', () => {
       expect(
-        nextPlayOrderStep({ position: 2 }, ALBUM_TRACKS, verdictOf),
+        nextPlayOrderStep({ position: 2 }, ALBUM_TRACKS, isPlayable),
       ).toEqual({ kind: 'member', position: 3 });
     });
 
     it('should give the end after song 12 of 12', () => {
       expect(
-        nextPlayOrderStep({ position: 11 }, ALBUM_TRACKS, verdictOf),
+        nextPlayOrderStep({ position: 11 }, ALBUM_TRACKS, isPlayable),
       ).toEqual({ kind: 'end' });
     });
 
@@ -402,11 +400,11 @@ describe('playOrder', () => {
         track(3, { hasFile: false }),
       ];
 
-      expect(nextPlayOrderStep({ position: 0 }, tracks, verdictOf)).toEqual({
+      expect(nextPlayOrderStep({ position: 0 }, tracks, isPlayable)).toEqual({
         kind: 'end',
       });
       expect(
-        nextPlayOrderStep({ position: 0 }, [...tracks, track(4)], verdictOf),
+        nextPlayOrderStep({ position: 0 }, [...tracks, track(4)], isPlayable),
       ).toEqual({ kind: 'member', position: 3 });
     });
   });

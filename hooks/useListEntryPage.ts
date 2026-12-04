@@ -21,8 +21,8 @@ export const LIST_ENTRY_PAGE_SIZE = 25;
 const NEAR_VIEWPORT_DELAY_MILLISECONDS = 300;
 
 // KTD9. A page with a `retry` entry asks again by itself after the first
-// answer and after the second answer. The owner does not want more load on
-// the index, so the list has no more timed tries.
+// answer and after the second answer. Each more timed try adds load on the
+// index, so the list has no more timed tries.
 const TIMED_TRY_DELAYS_MILLISECONDS = [5_000, 15_000];
 
 const RETRY_ANSWER: ListEntryAnswer = { state: 'retry' };

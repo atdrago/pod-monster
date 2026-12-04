@@ -31,6 +31,7 @@ import type { MediumKind } from 'utils/mediumKind';
 import type { PlaybackRate } from 'utils/playbackRates';
 import {
   albumOrderOf,
+  listOrderOf,
   playOrderOnStart,
   transportPairOf,
 } from 'utils/playOrder';
@@ -53,10 +54,9 @@ export interface StartEpisodeOptions {
   episodeImageDimensions?: ImageDimensions;
   /**
    * True for a start by the advance of a Play order (KTD17). The start keeps
-   * the Play order, because the start rule gives a new order to a member that
-   * is not in the player. A member of a list order also has `listEntry`, which
-   * moves the list order to its position. The start also keeps the size of
-   * the player. Each start with no mark ends the advance in flight (KTD18).
+   * the Play order, which the start rule replaces for a member that is not in
+   * the player, and the size of the player. Each other start ends the advance
+   * in flight (KTD18).
    */
   isAdvance?: boolean;
   isVideo?: boolean;
@@ -88,7 +88,7 @@ export interface StartEpisodeOptions {
  *   element. `error` holds the reason. For example, the name
  *   `NotAllowedError` means that the browser refused the start.
  */
-type StartEpisodeResult =
+export type StartEpisodeResult =
   | { error: unknown; status: 'failed' }
   | { status: 'aborted' }
   | { status: 'ignored' }
@@ -129,26 +129,16 @@ interface MediaContext {
   handleMediaError: () => void;
   isLoadingAtCurrentTime: boolean;
   isMuted: boolean;
-  /**
-   * True while a press on Next can start a member (R40, R41): the episode in
-   * the player has the track controls, no start is in flight, no press waits
-   * for the source of the order, and the player does not know that the order
-   * has no later position.
-   */
+  /** True while a press on Next can start a member (R40, R41). */
   isNextEnabled: boolean;
   isPaused: boolean;
-  /**
-   * True while a press on Previous can start a member (R40, R41): the episode
-   * in the player has the track controls and a Play order, no start is in
-   * flight, and no press waits for the source of the order.
-   */
+  /** True while a press on Previous can start a member (R40, R41). */
   isPreviousEnabled: boolean;
   /**
    * True from a call of `startEpisode` until the media element plays, fails,
-   * or a pause stops the start. The `playing` event, the `error` event, and
-   * the settled `play()` of the newest start clear it. While it is true, the
-   * player does not pause at an `abort` event, and it ignores the time that
-   * the element reports (KTD14).
+   * or a pause stops the start. While it is true, the player does not pause
+   * at an `abort` event, and it ignores the time that the element reports
+   * (KTD14).
    */
   isStartInFlight: boolean;
   isTranscriptVisibleAsSubtitle: boolean;
@@ -158,8 +148,7 @@ interface MediaContext {
   mediumKind: MediumKind;
   /**
    * Next of the track controls (R40). It starts the next playable member of
-   * the Play order through `startEpisode`. When no later member can play, the
-   * press changes nothing. While `isNextEnabled` is false, it does nothing.
+   * the Play order. When no later member can play, the press changes nothing.
    */
   next: () => void;
   pause: () => void;
@@ -179,8 +168,7 @@ interface MediaContext {
   /**
    * Previous of the track controls (R40). Above 3 seconds, it starts the
    * episode in the player again at 0:00. Else it starts the previous playable
-   * member, and at the first member it starts the episode again. While
-   * `isPreviousEnabled` is false, it does nothing.
+   * member, and at the first member it starts the episode again.
    */
   previous: () => void;
   progressEventBufferedTuples: Array<[number, number]>;
@@ -221,21 +209,10 @@ interface MediaContext {
   srcType: string | null;
   /**
    * The one start function of an episode (KTD14). The Play button, a share
-   * link, and each later start path call it from an event handler.
-   *
-   * - An episode that is not in the player loads at `startTime`. With no
-   *   `startTime`, a music episode loads at 0, and each other episode loads
-   *   at its saved position, else at 0.
-   * - The episode in the player seeks to `startTime`. With no `startTime`, it
-   *   plays on from where it is. After an error, the element loads the file
-   *   again.
-   * - The start rule sets the Play order. A start with `listEntry` gets the
-   *   list order at its position. Each other start of the episode in the
-   *   player keeps its order. A different music episode gets its album order,
-   *   and each other episode gets no order. A start by the advance keeps the
-   *   order (`isAdvance`), or moves a list order to its `listEntry`.
-   * - Before the hydration from IndexedDB ends, the call does nothing. The
-   *   saved position is not known yet, and the hydration replaces the state.
+   * link, and each later start path call it from an event handler. The start
+   * rule of `playOrderOnStart` sets the Play order. Before the hydration from
+   * IndexedDB ends, the call does nothing, because the saved position is not
+   * known yet.
    *
    * The function commits the new state with `flushSync`, and then calls
    * `play()` on the media element before it returns its promise. Thus, the
@@ -328,9 +305,9 @@ const MediaContext = createContext<MediaContext | undefined>(undefined);
 /**
  * The part of the player that a play row reads (KTD22): the episode in the
  * player, its play state, the start-in-flight flag, the Play order, and the
- * functions that a row calls. A row of a list page sets the Play order to
- * move the list order to its position (R45). The value changes only when one of these
- * changes, so a `timeupdate` event causes no render of a row.
+ * functions that a row calls. A row of a list page calls `moveListOrder` to
+ * move the list order to its position (R45). The value changes only when one
+ * of these changes, so a `timeupdate` event causes no render of a row.
  */
 export type MediaPlaybackContextValue = Pick<
   MediaContext,
@@ -340,18 +317,19 @@ export type MediaPlaybackContextValue = Pick<
   | 'isStartInFlight'
   | 'playOrder'
   | 'playPause'
-  | 'setPlayOrder'
   | 'startEpisode'
->;
+> & {
+  moveListOrder: (listEntry: ListEntryOrigin) => void;
+};
 
 const mediaPlaybackContextDefaults: MediaPlaybackContextValue = {
   episodeIdentity: mediaContextDefaults.episodeIdentity,
   feedUrl: mediaContextDefaults.feedUrl,
   isPaused: mediaContextDefaults.isPaused,
   isStartInFlight: mediaContextDefaults.isStartInFlight,
+  moveListOrder: () => {},
   playOrder: mediaContextDefaults.playOrder,
   playPause: mediaContextDefaults.playPause,
-  setPlayOrder: mediaContextDefaults.setPlayOrder,
   startEpisode: mediaContextDefaults.startEpisode,
 };
 
@@ -439,8 +417,9 @@ export const MediaProvider: FunctionComponent<PropsWithChildren<unknown>> = ({
   // clear `isStartInFlight` when its `play()` settles.
   const startRunIdRef = useRef(0);
   // Each advance of the Play order gets the next id (KTD18). A start, a pause,
-  // or a reset by the visitor also moves the id on. Thus, a late answer of the
-  // advance in flight starts nothing, and its give-up pauses nothing.
+  // a move of the list order, or a reset by the visitor also moves the id on.
+  // Thus, a late answer of the advance in flight starts nothing, and its
+  // give-up pauses nothing.
   const advanceRunIdRef = useRef(0);
   const lastPositionRef = useRef<{
     duration: number;
@@ -667,8 +646,6 @@ export const MediaProvider: FunctionComponent<PropsWithChildren<unknown>> = ({
         isSameSource &&
         episodeIdentity === episode.identity &&
         feedUrl === episode.feedUrl;
-      // The episode in the player plays on from where it is when the call
-      // gives no time.
       const savedEpisodeSettings = getEpisodeSettingsItem({
         episodeIdentity: episode.identity,
         feedUrl: episode.feedUrl,
@@ -816,15 +793,19 @@ export const MediaProvider: FunctionComponent<PropsWithChildren<unknown>> = ({
     () => latestPlayPauseRef.current(),
     [],
   );
+  const moveListOrder = useCallback((listEntry: ListEntryOrigin) => {
+    advanceRunIdRef.current += 1;
+    setPlayOrder(listOrderOf(listEntry));
+  }, []);
   const mediaPlaybackContextValue = useMemo(
     (): MediaPlaybackContextValue => ({
       episodeIdentity,
       feedUrl,
       isPaused,
       isStartInFlight,
+      moveListOrder,
       playOrder,
       playPause: playPauseOfPlayback,
-      setPlayOrder,
       startEpisode: startEpisodeOfPlayback,
     }),
     [
@@ -832,6 +813,7 @@ export const MediaProvider: FunctionComponent<PropsWithChildren<unknown>> = ({
       feedUrl,
       isPaused,
       isStartInFlight,
+      moveListOrder,
       playOrder,
       playPauseOfPlayback,
       startEpisodeOfPlayback,
@@ -891,7 +873,7 @@ export const MediaProvider: FunctionComponent<PropsWithChildren<unknown>> = ({
     setDidError,
     setIsStartInFlight,
     setPlayOrder,
-    startEpisode,
+    startEpisode: startEpisodeOfPlayback,
     videoRef,
   });
   const transportPair = transportPairOf(mediumKind);
@@ -1012,8 +994,7 @@ export const MediaProvider: FunctionComponent<PropsWithChildren<unknown>> = ({
 
   /**
    * Set MediaSession metadata whenever any piece of it changes. A song shows
-   * its title, its artist, and its album (R42). With no author, the artist is
-   * empty.
+   * its title, its artist, and its album (R42).
    */
   useEffect(() => {
     if ('mediaSession' in window.navigator) {

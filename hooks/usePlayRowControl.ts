@@ -3,13 +3,10 @@ import {
   useMediaPlaybackContext,
 } from 'contexts/MediaContext';
 import type { ListEntryOrigin } from 'types/PlayOrder';
-import { listOrderOf } from 'utils/playOrder';
 import { getPlayRowMark, getPlayRowPress } from 'utils/playRow';
 
-type PlayRowEpisode = StartEpisodeOptions['episode'];
-
 interface PlayRowTarget {
-  episode: PlayRowEpisode;
+  episode: StartEpisodeOptions['episode'];
   /**
    * The list entry of a row of a list page. A start from the row gives the
    * list order at its position (R27). A song row of an album page has none.
@@ -31,10 +28,8 @@ export function usePlayRowControl() {
   const getMark = ({
     episode,
     listEntry,
-  }: {
-    episode: Pick<PlayRowEpisode, 'feedUrl' | 'identity'>;
-    listEntry?: Pick<ListEntryOrigin, 'feedUrl' | 'position'>;
-  }) => getPlayRowMark({ episode, listEntry, player });
+  }: Omit<Parameters<typeof getPlayRowMark>[0], 'player'>) =>
+    getPlayRowMark({ episode, listEntry, player });
 
   const pressPlayRow = async ({ episode, listEntry }: PlayRowTarget) => {
     switch (getPlayRowPress({ episode, listEntry, player })) {
@@ -50,7 +45,7 @@ export function usePlayRowControl() {
       case 'move':
         // The episode plays on, or stays paused, at its time (R30).
         if (listEntry !== undefined) {
-          player.setPlayOrder(listOrderOf(listEntry));
+          player.moveListOrder(listEntry);
         }
 
         break;

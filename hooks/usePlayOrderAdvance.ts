@@ -10,6 +10,7 @@ import {
 
 import type {
   StartEpisodeOptions,
+  StartEpisodeResult,
   useMediaContext,
 } from 'contexts/MediaContext';
 import type { useSettingsContext } from 'contexts/SettingsContext';
@@ -37,10 +38,6 @@ import {
 
 type MediaContextValue = ReturnType<typeof useMediaContext>;
 
-type StartEpisodeResult = Awaited<
-  ReturnType<MediaContextValue['startEpisode']>
->;
-
 interface UsePlayOrderAdvanceOptions extends Pick<
   MediaContextValue,
   | 'audioRef'
@@ -54,7 +51,6 @@ interface UsePlayOrderAdvanceOptions extends Pick<
   | 'setDidError'
   | 'setIsStartInFlight'
   | 'setPlayOrder'
-  | 'startEpisode'
   | 'videoRef'
 > {
   /**
@@ -76,6 +72,12 @@ interface UsePlayOrderAdvanceOptions extends Pick<
       ReturnType<typeof useSettingsContext>['setEpisodeSettingsItem']
     >
   ) => void;
+  /**
+   * A start function that stays the same for the life of the provider, and
+   * calls the newest start. Thus, a late answer starts its member through the
+   * start that knows the episode in the player now.
+   */
+  startEpisode: MediaContextValue['startEpisode'];
 }
 
 /** The give-up time of one advance, for all of its tries (KTD18). */
@@ -106,6 +108,8 @@ interface TryStart {
  * stops, or the advance gives up (KTD18).
  */
 interface AdvanceRun {
+  /** The number of the newest try that failed. */
+  failedTryNumber: number | undefined;
   giveUpTimeout: ReturnType<typeof setTimeout> | undefined;
   id: number;
   /**
@@ -261,14 +265,6 @@ export const usePlayOrderAdvance = ({
   const settledRetryPagesRef = useRef<SettledRetryPages>(
     createSettledRetryPages(),
   );
-  // A late answer starts its member through the newest start function, which
-  // knows the episode in the player now.
-  const startEpisodeRef = useRef(startEpisode);
-
-  useLayoutEffect(() => {
-    startEpisodeRef.current = startEpisode;
-  }, [startEpisode]);
-
   // The prepare step. A layout effect runs in the commit of the `flushSync`
   // of a start. Thus, the `error` event of a member reads the prepared member
   // after that member. The scan of a list is async, and its answer replaces
@@ -418,6 +414,7 @@ export const usePlayOrderAdvance = ({
     advanceRunIdRef.current += 1;
 
     const run: AdvanceRun = {
+      failedTryNumber: undefined,
       giveUpTimeout: undefined,
       id: advanceRunIdRef.current,
       order,
@@ -470,11 +467,11 @@ export const usePlayOrderAdvance = ({
     // lets an element that played change its source and play again in that
     // task, also on a locked phone. A later task can lose that permission
     // (KTD14).
-    startEpisodeRef
-      .current({ episode, isAdvance: true, listEntry, startTime })
-      .then((result) => {
+    startEpisode({ episode, isAdvance: true, listEntry, startTime }).then(
+      (result) => {
         handleTryResult(run, tryNumber, result);
-      });
+      },
+    );
     run.triedStartTime = getMediaElement()?.currentTime ?? 0;
   };
 
@@ -600,8 +597,16 @@ export const usePlayOrderAdvance = ({
   };
 
   // A failed try moves to the member after the failed member, for at most 3
-  // members (R33).
+  // members (R33). The `error` event and the start result can both report one
+  // failed try. When the next member is not ready, the try number does not
+  // move before the second report, so the number of the failed try stops it.
   const failTry = (run: AdvanceRun) => {
+    if (run.failedTryNumber === run.tryCount) {
+      return;
+    }
+
+    run.failedTryNumber = run.tryCount;
+
     if (run.triedMember === undefined || run.tryCount >= MAX_ADVANCE_TRIES) {
       stopRun(run, 'failure');
 
@@ -733,8 +738,7 @@ export const usePlayOrderAdvance = ({
       return;
     }
 
-    const order = playOrder;
-    const run = beginRun(order);
+    const run = beginRun(playOrder);
 
     // Above 3 seconds, Previous restarts the member, so it needs no source.
     if (mediaPlayerCurrentTime > PREVIOUS_RESTART_SECONDS) {
@@ -765,7 +769,7 @@ export const usePlayOrderAdvance = ({
     };
 
     const takeSource = async (orderSource: PlayOrderSource) => {
-      if (order.kind === 'album') {
+      if (playOrder.kind === 'album') {
         takePreviousMember(
           findPreviousPlayOrderMember(
             orderSource,
@@ -784,7 +788,7 @@ export const usePlayOrderAdvance = ({
       }
 
       const previousMember = await findPreviousListMember(
-        scanOfRun(run, order, orderSource),
+        scanOfRun(run, playOrder, orderSource),
         mediaPlayerCurrentTime,
       );
 
@@ -795,7 +799,7 @@ export const usePlayOrderAdvance = ({
 
     // The scan of a list reads the entry pages, so it always waits as a
     // press that reads the source does.
-    if (source !== undefined && order.kind === 'album') {
+    if (source !== undefined && playOrder.kind === 'album') {
       takeSource(source);
 
       return;

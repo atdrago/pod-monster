@@ -32,12 +32,6 @@ type PlayOrderDecision =
 const KEEP: PlayOrderDecision = { kind: 'keep' };
 const CLEAR: PlayOrderDecision = { kind: 'clear' };
 
-/**
- * How the scan for the next member treats one member (R31): `play` for a
- * member that the player can start, and `skip` for each other member.
- */
-type MemberVerdict = 'play' | 'skip';
-
 type NextPlayOrderStep = { kind: 'end' } | { kind: 'member'; position: number };
 
 type PreviousPlayOrderStep =
@@ -246,16 +240,16 @@ export function albumOrderPosition(
 
 /**
  * The step to the next member after `position`, the position of the member in
- * the player (R31, R40). The scan skips each member with the verdict `skip`.
- * With no later member to play, the order ends.
+ * the player (R31, R40). The scan skips each member that cannot play. With no
+ * later member to play, the order ends.
  */
 export function nextPlayOrderStep<TMember>(
   { position }: { position: number },
   members: ReadonlyArray<TMember>,
-  verdictOf: (member: TMember, memberPosition: number) => MemberVerdict,
+  isPlayable: (member: TMember) => boolean,
 ): NextPlayOrderStep {
   for (let i = position + 1; i < members.length; i += 1) {
-    if (verdictOf(members[i], i) === 'play') {
+    if (isPlayable(members[i])) {
       return { kind: 'member', position: i };
     }
   }
@@ -272,14 +266,14 @@ export function nextPlayOrderStep<TMember>(
 export function previousPlayOrderStep<TMember>(
   { currentTime, position }: { currentTime: number; position: number },
   members: ReadonlyArray<TMember>,
-  isPlayable: (member: TMember, memberPosition: number) => boolean,
+  isPlayable: (member: TMember) => boolean,
 ): PreviousPlayOrderStep {
   if (currentTime > PREVIOUS_RESTART_SECONDS) {
     return RESTART;
   }
 
   for (let i = Math.min(position, members.length) - 1; i >= 0; i -= 1) {
-    if (isPlayable(members[i], i)) {
+    if (isPlayable(members[i])) {
       return { kind: 'member', position: i };
     }
   }

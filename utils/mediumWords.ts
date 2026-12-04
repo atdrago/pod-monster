@@ -78,7 +78,6 @@ export function getRowsHeading({
   isMusicList,
   mediumKind,
 }: WordsFeed): string | undefined {
-  // The owner removed the heading of an album and of a playlist (2026-12-03).
   return mediumKind === 'music' || (mediumKind === 'list' && isMusicList)
     ? undefined
     : 'Episodes';

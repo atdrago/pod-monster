@@ -1683,6 +1683,117 @@ describe('usePlayOrderAdvance', () => {
       await waitFor(() => expect(result.current.media.playOrder).toBeNull());
     });
 
+    it('should count one failed try when the error event and the start result both report it while the next page loads', async () => {
+      const list = createList(
+        Array.from({ length: 30 }, (_, position) =>
+          episodeEntry(createListEpisode(`episode-${position}`)),
+        ),
+      );
+      const queryClient = new QueryClient();
+
+      stubListRoutes(list);
+      queryClient.setQueryData(LIST_SOURCE_QUERY_KEY, listSourceOf(list));
+      queryClient.setQueryData(
+        ['listEntries', list.revision, 0],
+        list.answers.slice(0, 25),
+      );
+
+      const { result } = await renderPlayer({ queryClient });
+      const audioElement = await playListEntry(result, list, 23);
+
+      endMedia(audioElement);
+
+      expect(result.current.media.playOrder).toEqual(listOrderAt(list, 24));
+
+      // Position 25 is on the second page, which is not in the cache yet.
+      await act(async () => {
+        audioElement.dispatchEvent(new Event('error'));
+        playStub.pendingPlays
+          .at(-1)!
+          .reject(new DOMException('No supported source', 'NotSupportedError'));
+      });
+      await waitForListScan();
+
+      expect(result.current.media.playOrder).toEqual(listOrderAt(list, 25));
+
+      // The failure of position 25 is the second failed try of 3, so the
+      // advance starts position 26 (R33).
+      failMedia(audioElement);
+
+      expect(result.current.media.playOrder).toEqual(listOrderAt(list, 26));
+      expect(result.current.media.isPaused).toBe(false);
+      expect(result.current.media.didError).toBe(false);
+    });
+
+    it('should start nothing when the visitor moves the order to another row of the episode while the advance waits for the next page', async () => {
+      const episodeX = createListEpisode('episode-x');
+      const list = createList(
+        Array.from({ length: 30 }, (_, position) => {
+          if (position === 3 || position === 10) {
+            return episodeEntry(episodeX);
+          }
+
+          return position === 25
+            ? episodeEntry(createListEpisode('episode-25'))
+            : SHOW_ENTRY;
+        }),
+      );
+      const queryClient = new QueryClient();
+      const answerRoutes = stubListRoutes(list).getMockImplementation()!;
+
+      let answerSecondPage = () => {};
+
+      const secondPageAnswer = new Promise<void>((resolve) => {
+        answerSecondPage = resolve;
+      });
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (String(init?.body).includes('episode-25')) {
+            await secondPageAnswer;
+          }
+
+          return answerRoutes(input, init);
+        }),
+      );
+      queryClient.setQueryData(LIST_SOURCE_QUERY_KEY, listSourceOf(list));
+      queryClient.setQueryData(
+        ['listEntries', list.revision, 0],
+        list.answers.slice(0, 25),
+      );
+
+      const { result } = await renderPlayer({
+        page: (
+          <ListEntryList
+            feedUrl={LIST_FEED_URL}
+            isMusicList={list.isMusicList}
+            pairs={list.pairs}
+            revision={list.revision}
+          />
+        ),
+        queryClient,
+      });
+      const audioElement = await playListEntry(result, list, 10);
+      const [rowThree] = screen.getAllByRole('button', {
+        name: /^Episode episode-x/,
+      });
+
+      endMedia(audioElement);
+      fireEvent.click(rowThree);
+
+      expect(result.current.media.playOrder).toEqual(listOrderAt(list, 3));
+
+      await act(async () => {
+        answerSecondPage();
+      });
+      await waitForListScan();
+
+      expect(result.current.media.episodeIdentity).toBe('episode-x');
+      expect(result.current.media.playOrder).toEqual(listOrderAt(list, 3));
+      expect(audioElement.src).toBe(episodeX.enclosureUrl);
+    });
+
     describe('after a reload', () => {
       const episodeX = createListEpisode('episode-x');
       const nextEpisode = createListEpisode('episode-61');

@@ -124,9 +124,7 @@ export function findNextPlayOrderMember(
     return END;
   }
 
-  const step = nextPlayOrderStep({ position }, source.tracks, (track) =>
-    isPlayableTrack(track) ? 'play' : 'skip',
-  );
+  const step = nextPlayOrderStep({ position }, source.tracks, isPlayableTrack);
 
   return step.kind === 'member'
     ? {

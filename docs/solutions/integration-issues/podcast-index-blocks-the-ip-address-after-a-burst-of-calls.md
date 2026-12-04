@@ -70,7 +70,7 @@ The owner decided not to add load on the index. The fix has two parts.
 
 The resolver also sends one batch call (`podcasts/batch/byguid`) before the episode calls, and it keeps each found episode in a cache for its UTC day. Both cut the number of calls.
 
-The request helper (`packages/podcast-index/utils/request.ts`) throws `NetworkError` for each status that is not OK, before it reads the body. Thus, the HTML body of a 429 never reaches a JSON parser. `NetworkError` has a `retryAfterSeconds` field, which holds the whole seconds of the `retry-after` header. The resolver sets the pause from it:
+The request helper (`packages/podcast-index/utils/request.ts`) throws `NetworkError` for each status that is not OK, before it reads the body. Thus, the HTML body of a 429 never reaches a JSON parser. `NetworkError` has a `retryAfterSeconds` field, which holds the whole seconds of the `retry-after` header. `utils/server/podcastIndexPause.ts` sets the pause from it:
 
 ```ts
 const pauseSeconds = Math.min(
@@ -82,6 +82,8 @@ pausedUntilTime = Math.max(pausedUntilTime, Date.now() + pauseSeconds * 1_000);
 ```
 
 A call that waits for its turn checks the pause again before it sends, because a pause can start while the call waits.
+
+The show loader and the episode loader (`utils/server/loadFeed.ts`) do not use the pace or the slots, so a list cannot hold the page of another visitor (KTD7). But they obey the pause: during the pause they send no index call and read the RSS feed, and a 429 answer to one of their calls starts the pause.
 
 ## Why This Works
 

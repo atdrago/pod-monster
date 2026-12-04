@@ -4,6 +4,10 @@ import { cache } from 'react';
 import { encodeBase64Url } from 'utils/base64Url';
 import { FeedUnavailableError } from 'utils/server/FeedUnavailableError';
 import { computeListRevision } from 'utils/server/listEntries';
+import {
+  isPodcastIndexPaused,
+  pausePodcastIndexAfterRateLimit,
+} from 'utils/server/podcastIndexPause';
 import { safeFetchFeed } from 'utils/server/safeFetchFeed';
 
 import { loadEpisode, loadShow } from './loadFeed';
@@ -40,6 +44,12 @@ vi.mock('@sentry/nextjs', () => ({
   captureMessage: vi.fn(),
 }));
 vi.mock('utils/server/safeFetchFeed', () => ({ safeFetchFeed: vi.fn() }));
+// The pause is module state, so a pause in one test would hold in the tests
+// after it.
+vi.mock('utils/server/podcastIndexPause', () => ({
+  isPodcastIndexPaused: vi.fn(() => false),
+  pausePodcastIndexAfterRateLimit: vi.fn(),
+}));
 
 const FEED_URL = 'https://example.com/feed.xml';
 const PODCAST_INDEX_FEED_ID = 920666;
@@ -237,6 +247,8 @@ describe('loadFeed', () => {
     vi.restoreAllMocks();
     vi.mocked(captureMessage).mockClear();
     vi.mocked(safeFetchFeed).mockReset();
+    vi.mocked(isPodcastIndexPaused).mockReset();
+    vi.mocked(pausePodcastIndexAfterRateLimit).mockClear();
   });
 
   describe('show loader', () => {
@@ -781,6 +793,70 @@ describe('loadFeed', () => {
         loadEpisode(encodeBase64Url(FEED_URL), encodeBase64Url('song-a')),
       ).resolves.toEqual({ kind: 'not_found' });
     });
+
+    it.each([
+      { kind: 'error', reason: 'timeout' },
+      { kind: 'error', reason: 'http_status', status: 503 },
+    ] as const)(
+      'should give the songs and the song from Podcast Index after the transient failure %o',
+      async (failure) => {
+        vi.mocked(safeFetchFeed).mockResolvedValue(failure);
+        stubPodcastIndex({
+          episodeByGuid: async () =>
+            Response.json({
+              episode: createPodcastIndexEpisodeJson('song-a'),
+              status: 'true',
+            }),
+          episodesByFeedId: async () =>
+            Response.json({
+              count: 1,
+              items: [createPodcastIndexEpisodeJson('song-a')],
+              status: 'true',
+            }),
+          podcastsByFeedUrl: createPodcastIndexFeedAnswer('music'),
+        });
+
+        await expect(
+          loadShow(encodeBase64Url(FEED_URL)),
+        ).resolves.toMatchObject({
+          episodes: [{ identity: 'song-a' }],
+          kind: 'found',
+          source: 'podcastIndex',
+        });
+        await expect(
+          loadEpisode(encodeBase64Url(FEED_URL), encodeBase64Url('song-a')),
+        ).resolves.toMatchObject({
+          episode: { identity: 'song-a' },
+          kind: 'found',
+          source: 'podcastIndex',
+        });
+      },
+    );
+
+    it('should throw the FeedUnavailableError of a transient failure when Podcast Index gives no songs and no song', async () => {
+      vi.mocked(safeFetchFeed).mockResolvedValue({
+        kind: 'error',
+        reason: 'timeout',
+      });
+      stubPodcastIndex({
+        episodeByGuid: async () =>
+          Response.json({ episode: [], status: 'true' }),
+        episodesByFeedId: async () => new Response(null, { status: 500 }),
+        podcastsByFeedUrl: createPodcastIndexFeedAnswer('music'),
+      });
+
+      const showLoad = loadShow(encodeBase64Url(FEED_URL));
+
+      await expect(showLoad).rejects.toBeInstanceOf(FeedUnavailableError);
+      await expect(showLoad).rejects.toMatchObject({ reason: 'timeout' });
+      await expect(
+        loadEpisode(encodeBase64Url(FEED_URL), encodeBase64Url('song-a')),
+      ).rejects.toMatchObject({ reason: 'timeout' });
+      expect(captureMessage).not.toHaveBeenCalledWith(
+        'album_rss_fallback_to_podcast_index',
+        expect.anything(),
+      );
+    });
   });
 
   describe('feed fields of an episode', () => {
@@ -1261,6 +1337,69 @@ describe('loadFeed', () => {
         }),
       );
       expectNoFeedValueInLogs(FEED_URL, guid);
+    });
+
+    it('should start the pause after a 429, and read the RSS feed', async () => {
+      stubPodcastIndex({
+        podcastsByFeedUrl: async () =>
+          new Response(null, {
+            headers: { 'retry-after': '120' },
+            status: 429,
+          }),
+      });
+      stubRssFeed([{ guid: 'episode-1' }]);
+
+      const result = await loadShow(encodeBase64Url(FEED_URL));
+
+      expect(result).toMatchObject({ kind: 'found', source: 'rss' });
+      expect(pausePodcastIndexAfterRateLimit).toHaveBeenCalledWith(
+        expect.objectContaining({ retryAfterSeconds: 120, status: 429 }),
+      );
+    });
+
+    it('should read the RSS feed of a show with no Podcast Index call during the pause', async () => {
+      const fetchSpy = stubPodcastIndex({});
+
+      vi.mocked(isPodcastIndexPaused).mockReturnValue(true);
+      stubRssFeed([{ guid: 'episode-1' }]);
+
+      const result = await loadShow(encodeBase64Url(FEED_URL));
+
+      expect(result).toMatchObject({ kind: 'found', source: 'rss' });
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('should read the RSS feed of an episode with no Podcast Index call during the pause', async () => {
+      const fetchSpy = stubPodcastIndex({});
+
+      vi.mocked(isPodcastIndexPaused).mockReturnValue(true);
+      stubRssFeed([{ guid: 'episode-1' }]);
+
+      const result = await loadEpisode(
+        encodeBase64Url(FEED_URL),
+        encodeBase64Url('episode-1'),
+      );
+
+      expect(result).toMatchObject({ kind: 'found', source: 'rss' });
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('should send no episode call when the pause starts after the feed lookup', async () => {
+      const fetchSpy = stubPodcastIndex({
+        podcastsByFeedUrl: createPodcastIndexFeedAnswer(),
+      });
+
+      vi.mocked(isPodcastIndexPaused)
+        .mockReturnValueOnce(false)
+        .mockReturnValue(true);
+      stubRssFeed([{ guid: 'episode-1' }]);
+
+      const result = await loadShow(encodeBase64Url(FEED_URL));
+
+      expect(result).toMatchObject({ kind: 'found', source: 'rss' });
+      expect(getPodcastIndexEndpoints(fetchSpy)).toEqual([
+        'podcasts/byfeedurl',
+      ]);
     });
   });
 

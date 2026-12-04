@@ -7,7 +7,6 @@ import { unstable_cache } from 'next/cache';
 
 import {
   episodeByFeedGuid,
-  NetworkError,
   type PodcastIndexConfig,
   podcastsBatchByGuid,
   type PodcastsBatchByGuidResponse,
@@ -29,6 +28,10 @@ import {
   isSuccess,
   logPodcastIndexFailure,
 } from 'utils/server/podcastIndex';
+import {
+  isPodcastIndexPaused,
+  pausePodcastIndexAfterRateLimit,
+} from 'utils/server/podcastIndexPause';
 import { toHttpUrl } from 'utils/toHttpUrl';
 
 type PodcastIndexEndpoint = Parameters<typeof logPodcastIndexFailure>[0];
@@ -66,19 +69,15 @@ const TIME_LIMIT_MILLISECONDS = 8_000;
 const CALL_SLOT_COUNT = 8;
 const INSTANCE_SLOT_COUNT = 16;
 const PACE_INTERVAL_MILLISECONDS = 200;
-const DEFAULT_RATE_LIMIT_PAUSE_SECONDS = 60;
-const MAX_RATE_LIMIT_PAUSE_SECONDS = 3_600;
-const TOO_MANY_REQUESTS_STATUS = 429;
 const ONE_DAY_SECONDS = 86_400;
 
-// The slots, the pace, and the pause hold for one server instance only
-// (KTD7). The show loader and the episode loader do not use them.
+// The slots and the pace hold for one server instance only (KTD7). The show
+// loader and the episode loader do not use them, but they obey the pause.
 const instanceSlots = createSlots(INSTANCE_SLOT_COUNT);
 // U1 found that a burst of calls makes Podcast Index block the IP address of
 // the server for up to one hour, with no warning before the block. Thus, the
 // instance sends at most one call each 200 ms.
 let nextTurnTime = 0;
-let pausedUntilTime = 0;
 
 /**
  * The cached function throws this error for a miss and for a failure, so the
@@ -431,7 +430,7 @@ async function callPodcastIndex<TResponse>(
 ): Promise<TResponse | undefined> {
   const { callSlots, deadline, signal } = lookup;
 
-  if (isPaused() || !(await callSlots.acquire(signal))) {
+  if (isPodcastIndexPaused() || !(await callSlots.acquire(signal))) {
     return undefined;
   }
 
@@ -442,26 +441,16 @@ async function callPodcastIndex<TResponse>(
 
     try {
       // A pause can start while the call waits for its turn.
-      if (!(await waitForTurn({ deadline, signal })) || isPaused()) {
+      if (
+        !(await waitForTurn({ deadline, signal })) ||
+        isPodcastIndexPaused()
+      ) {
         return undefined;
       }
 
       return await call();
     } catch (error) {
-      if (
-        error instanceof NetworkError &&
-        error.status === TOO_MANY_REQUESTS_STATUS
-      ) {
-        const pauseSeconds = Math.min(
-          error.retryAfterSeconds ?? DEFAULT_RATE_LIMIT_PAUSE_SECONDS,
-          MAX_RATE_LIMIT_PAUSE_SECONDS,
-        );
-
-        pausedUntilTime = Math.max(
-          pausedUntilTime,
-          Date.now() + pauseSeconds * 1_000,
-        );
-      }
+      pausePodcastIndexAfterRateLimit(error);
 
       if (isFirstFailure(endpoint, lookup)) {
         logPodcastIndexFailure(endpoint, error);
@@ -474,10 +463,6 @@ async function callPodcastIndex<TResponse>(
   } finally {
     callSlots.release();
   }
-}
-
-function isPaused(): boolean {
-  return Date.now() < pausedUntilTime;
 }
 
 /**
