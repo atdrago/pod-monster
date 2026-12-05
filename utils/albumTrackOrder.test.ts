@@ -1,3 +1,5 @@
+import type { PodcastEpisode } from 'types/PodcastFeed';
+
 import { sortByTrackOrder } from './albumTrackOrder';
 
 const DAY_IN_SECONDS = 24 * 60 * 60;
@@ -33,7 +35,30 @@ describe('sortByTrackOrder', () => {
     ]);
   });
 
-  it('should put a song with no track after the numbered songs of its disc, oldest first', () => {
+  it('should keep the feed order of an album with no track numbers, not the date order', () => {
+    // Four songs of "Disco Swag - The Album" by The Doerfels, with their real
+    // dates. The feed lists the songs in album order, newest first.
+    const songs: Array<
+      Pick<PodcastEpisode, 'datePublished' | 'episodeNumber' | 'identity'>
+    > = [
+      { datePublished: 1_762_493_222, identity: 'disco-swag' },
+      { datePublished: 1_762_493_221, identity: 'possible' },
+      { datePublished: 1_762_493_206, identity: 'way-in-my-life-1st-version' },
+      {
+        datePublished: 1_762_493_205,
+        identity: 'take-me-away-alternate-version',
+      },
+    ];
+
+    expect(sortByTrackOrder(songs).map(({ identity }) => identity)).toEqual([
+      'disco-swag',
+      'possible',
+      'way-in-my-life-1st-version',
+      'take-me-away-alternate-version',
+    ]);
+  });
+
+  it('should put a song with no track after the numbered songs of its disc, in feed order', () => {
     const songs = [
       {
         datePublished: FIRST_DATE + 2 * DAY_IN_SECONDS,
@@ -63,8 +88,8 @@ describe('sortByTrackOrder', () => {
     expect(sortByTrackOrder(songs).map(({ identity }) => identity)).toEqual([
       'disc-1-track-1',
       'disc-1-track-2',
-      'disc-1-older-no-track',
       'disc-1-newer-no-track',
+      'disc-1-older-no-track',
       'disc-2-track-1',
     ]);
   });

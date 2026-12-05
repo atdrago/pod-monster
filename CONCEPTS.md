@@ -58,7 +58,7 @@ A feed with the medium kind `music`. Each of its episodes is a song, which is al
 
 ### Track order
 
-The order of the songs of an Album: by disc (`podcast:season`), then by track number (`podcast:episode`, else `itunes:episode`). A song with no track number comes after the numbered songs of its disc, by publish date. A feed can list its songs out of track order, so the feed order is not the track order. When the server cannot read the RSS feed of an album, the songs come from Podcast Index, which has no track numbers. Then the songs sort by publish date.
+The order of the songs of an Album: by disc (`podcast:season`), then by track number (`podcast:episode`, else `itunes:episode`). A song with no track number comes after the numbered songs of its disc, in feed order. A feed can list its songs out of track order, so a track number wins over the feed order. The publish date is not a key, because some album feeds give track 1 the newest date and others give it the oldest date. When the server cannot read the RSS feed of an album, the songs come from Podcast Index, which gives no feed order. Podcast Index reads the track number only from `itunes:episode`, so a song with only `podcast:episode` has no track number there. On that path, the songs with no track number go oldest first, because Wavlake, the main cause of that path, gives track 1 the oldest date.
 
 ### Play order
 

@@ -724,6 +724,32 @@ describe('loadFeed', () => {
       expectNoFeedValueInLogs(FEED_URL);
     });
 
+    it('should give the songs of the album from Podcast Index oldest first, because the answer has no feed order', async () => {
+      // Podcast Index answers newest first, and a Wavlake album gives track 1
+      // the oldest date.
+      stubPodcastIndex({
+        episodesByFeedId: async () =>
+          Response.json({
+            count: 3,
+            items: [
+              { ...createPodcastIndexEpisodeJson('track-3'), datePublished: 3 },
+              { ...createPodcastIndexEpisodeJson('track-2'), datePublished: 2 },
+              { ...createPodcastIndexEpisodeJson('track-1'), datePublished: 1 },
+            ],
+            status: 'true',
+          }),
+        podcastsByFeedUrl: createPodcastIndexFeedAnswer('music'),
+      });
+
+      const result = await loadShow(encodeBase64Url(FEED_URL));
+
+      expect(
+        result.kind === 'found'
+          ? result.episodes.map(({ identity }) => identity)
+          : [],
+      ).toEqual(['track-1', 'track-2', 'track-3']);
+    });
+
     it('should give not-found when Podcast Index gives no songs of the album', async () => {
       stubPodcastIndex({
         episodesByFeedId: async () => new Response(null, { status: 500 }),

@@ -175,8 +175,9 @@ export const loadShow = cache(
  * The RSS fallback searches every episode of the feed, not only the 100
  * newest.
  *
- * A song of an album takes the RSS path. Podcast Index gives no track number
- * for a song (U1), and the song page shows "Track 3" (R19).
+ * A song of an album takes the RSS path, and the song page shows "Track 3"
+ * (R19). Podcast Index reads only `itunes:episode`, so it gives no track number
+ * for a song with only `podcast:episode` (U1).
  *
  * During the pause after a 429 answer, the loader sends no Podcast Index call
  * and reads the RSS feed.
@@ -388,8 +389,11 @@ async function fetchPodcastIndexEpisode(
 
 /**
  * The songs of an album whose RSS feed the server cannot read, from Podcast
- * Index. Podcast Index can give no track numbers (U1), so the Track order
- * falls back to the publish dates and to the order of the answer (KTD11).
+ * Index. Podcast Index reads only `itunes:episode`, so a song with only
+ * `podcast:episode` has no track number (U1). The answer has no feed order, so
+ * the songs with no track number go oldest first (KTD11). This is a guess that
+ * fits Wavlake: this path exists because Wavlake refuses the server, and a
+ * Wavlake song has only `podcast:episode` and gives track 1 the oldest date.
  */
 async function loadAlbumFromPodcastIndex(
   feed: PodcastFeed,
@@ -406,8 +410,12 @@ async function loadAlbumFromPodcastIndex(
 
   logAlbumRssFallback('show', feed);
 
+  const oldestFirst = episodes.toSorted(
+    (left, right) => (left.datePublished ?? 0) - (right.datePublished ?? 0),
+  );
+
   return {
-    episodes: sortByTrackOrder(episodes).slice(0, ALBUM_SONG_LIMIT),
+    episodes: sortByTrackOrder(oldestFirst).slice(0, ALBUM_SONG_LIMIT),
     feed,
     isPrivate,
     kind: 'found',
