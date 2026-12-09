@@ -25,6 +25,7 @@ export const SelectField = ({
         className="
           appearance-none absolute inset-0 m-auto w-full
           border-0 bg-transparent text-center text-transparent
+          *:bg-background *:text-foreground
         "
         value={value}
         {...props}
