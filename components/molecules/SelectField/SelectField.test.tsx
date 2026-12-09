@@ -58,6 +58,14 @@ describe('SelectField', () => {
       });
       expect(onChange).toHaveBeenCalledTimes(1);
     });
+
+    it('should give the options the page colors', () => {
+      render(<PlaybackRateField label="1x" />);
+      expect(screen.getByRole('option', { name: '0.5' })).toHaveStyle({
+        backgroundColor: 'rgb(208, 208, 208)',
+        color: 'rgb(39, 40, 34)',
+      });
+    });
   });
 
   describe('dark', () => {
@@ -73,6 +81,14 @@ describe('SelectField', () => {
       const { container } = render(<PlaybackRateField label="1x" />);
       const element = container.querySelector('label');
       await expect(element).toMatchScreenshot('selectField-default-dark.png');
+    });
+
+    it('should give the options the page colors', () => {
+      render(<PlaybackRateField label="1x" />);
+      expect(screen.getByRole('option', { name: '0.5' })).toHaveStyle({
+        backgroundColor: 'rgb(39, 40, 34)',
+        color: 'rgb(208, 208, 208)',
+      });
     });
   });
 });
