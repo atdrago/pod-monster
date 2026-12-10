@@ -32,30 +32,23 @@ export default withSentryConfig(
   // `build` and `dev` scripts keep the `--webpack` flag. Replace `withSvgr`
   // with a `turbopack.rules` entry for `*.svg`, and then remove the flag.
   withBundleAnalyzer(withSvgr(nextConfig)),
-  {
-    org: 'adam-drago',
-
-    project: 'podmonster',
-    // For all available options, see:
-    // https://github.com/getsentry/sentry-webpack-plugin#options
-    // Suppresses source map uploading logs during build
-    silent: true,
-  },
+  // `withSentryConfig` takes two arguments, and it ignores a third one.
+  // For all available options, see:
+  // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/build/
   {
     // Automatically tree-shake Sentry logger statements to reduce bundle size
     disableLogger: true,
 
-    // Hides source maps from generated client bundles
-    hideSourceMaps: true,
+    org: 'adam-drago',
 
-    // Transpiles SDK to be compatible with IE11 (increases bundle size)
-    transpileClientSDK: true,
+    project: 'podmonster',
+
+    // Suppresses source map uploading logs during build
+    silent: true,
 
     // Routes browser requests to Sentry through a Next.js rewrite to circumvent ad-blockers (increases server load)
     tunnelRoute: '/monitoring',
 
-    // For all available options, see:
-    // https://docs.sentry.io/platforms/javascript/guides/nextjs/manual-setup/
     // Upload a larger set of source maps for prettier stack traces (increases build time)
     widenClientFileUpload: true,
   },
