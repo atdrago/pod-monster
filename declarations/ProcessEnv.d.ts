@@ -9,6 +9,10 @@ declare namespace NodeJS {
     NEXT_PUBLIC_PODCAST_INDEX_API_KEY: string;
     NEXT_PUBLIC_PODCAST_INDEX_API_SECRET: string;
     /**
+     * https://vercel.com/docs/environment-variables/framework-environment-variables
+     */
+    NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA?: string;
+    /**
      * https://vercel.com/docs/environment-variables/system-environment-variables#VERCEL_ENV
      */
     VERCEL_ENV: 'production' | 'development' | 'preview';

@@ -24,11 +24,12 @@
  * `docs/research/podcast-index-list-entry-measure.md` records a run.
  */
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 import nextEnv from '@next/env';
 import { parseFeed } from 'feedsmith';
+
+import { USER_AGENT } from '../utils/userAgent.ts';
 
 const PODCAST_INDEX_BASE_URL = 'https://api.podcastindex.org/api/1.0/';
 const LIST_FOLDER_URL =
@@ -102,21 +103,17 @@ async function main(): Promise<void> {
     );
   }
 
-  const packageJson: unknown = JSON.parse(
-    await readFile(new URL('../package.json', import.meta.url), 'utf8'),
-  );
-  const version =
-    isRecord(packageJson) && typeof packageJson.version === 'string'
-      ? packageJson.version
-      : 'unknown';
-  const userAgent = `pod.monster/${version}`;
-  const client = createIndexClient({ apiKey, apiSecret, userAgent });
+  const client = createIndexClient({
+    apiKey,
+    apiSecret,
+    userAgent: USER_AGENT,
+  });
 
   const listUrls = await readListUrls();
   const lists = await Promise.all(
     listUrls.map(async (listUrl) => ({
       name: listUrl.slice(listUrl.lastIndexOf('/') + 1),
-      pairs: await readListPairs(listUrl, userAgent),
+      pairs: await readListPairs(listUrl, USER_AGENT),
     })),
   );
 

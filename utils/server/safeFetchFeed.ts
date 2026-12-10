@@ -7,6 +7,7 @@ import { BlockList, isIP } from 'node:net';
 import { Agent, fetch as undiciFetch } from 'undici';
 
 import { raceAgainstDeadline } from 'utils/server/raceAgainstDeadline';
+import { USER_AGENT, USER_AGENT_VERSION } from 'utils/userAgent';
 
 export type SafeFetchFailureReason =
   | 'blocked'
@@ -121,7 +122,6 @@ const XML_DECLARATION_PATTERN =
   /^\s*<\?xml\s[^>]*?\bencoding\s*=\s*["']([^"']{1,40})["']/;
 const XML_DECLARATION_MAX_BYTES = 1024;
 const LOOPBACK_NAME_PATTERN = /(^|\.)localhost\.?$/;
-const USER_AGENT = 'pod.monster (+https://pod.monster)';
 const FEED_ACCEPT =
   'application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.5';
 const TRANSIENT_DNS_CODES = new Set([
@@ -365,6 +365,28 @@ function createLabelDecoder(
   }
 }
 
+let hasReportedMissingCommit = false;
+
+/**
+ * Reports one warning for each server instance when a deploy sends `dev` as
+ * its version. A `.env.local` from `vercel env pull` sets `VERCEL_ENV` to
+ * `development`, so only `production` and `preview` count as a deploy.
+ */
+function reportMissingCommit() {
+  const vercelEnv = process.env.VERCEL_ENV;
+
+  if (
+    hasReportedMissingCommit ||
+    USER_AGENT_VERSION !== 'dev' ||
+    (vercelEnv !== 'production' && vercelEnv !== 'preview')
+  ) {
+    return;
+  }
+
+  hasReportedMissingCommit = true;
+  captureMessage('user_agent_commit_missing', { level: 'warning' });
+}
+
 async function safeFetch({
   accept,
   deadlineMilliseconds,
@@ -373,6 +395,8 @@ async function safeFetch({
   seams,
   url,
 }: SafeFetchRequest): Promise<SafeFetchBytesResult> {
+  reportMissingCommit();
+
   if (url.length > MAX_URL_LENGTH) {
     return createFailure('safe_fetch_blocked', 'blocked');
   }
