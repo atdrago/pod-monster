@@ -7,7 +7,8 @@ import { BlockList, isIP } from 'node:net';
 import { Agent, fetch as undiciFetch } from 'undici';
 
 import { raceAgainstDeadline } from 'utils/server/raceAgainstDeadline';
-import { USER_AGENT, USER_AGENT_VERSION } from 'utils/userAgent';
+import { reportMissingCommit } from 'utils/server/reportMissingCommit';
+import { USER_AGENT } from 'utils/userAgent';
 
 export type SafeFetchFailureReason =
   | 'blocked'
@@ -363,28 +364,6 @@ function createLabelDecoder(
 
     return undefined;
   }
-}
-
-let hasReportedMissingCommit = false;
-
-/**
- * Reports one warning for each server instance when a deploy sends `dev` as
- * its version. A `.env.local` from `vercel env pull` sets `VERCEL_ENV` to
- * `development`, so only `production` and `preview` count as a deploy.
- */
-function reportMissingCommit() {
-  const vercelEnv = process.env.VERCEL_ENV;
-
-  if (
-    hasReportedMissingCommit ||
-    USER_AGENT_VERSION !== 'dev' ||
-    (vercelEnv !== 'production' && vercelEnv !== 'preview')
-  ) {
-    return;
-  }
-
-  hasReportedMissingCommit = true;
-  captureMessage('user_agent_commit_missing', { level: 'warning' });
 }
 
 async function safeFetch({

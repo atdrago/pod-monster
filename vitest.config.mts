@@ -57,6 +57,9 @@ export default defineConfig({
         },
       },
       {
+        // A node test can import a server component, for example
+        // `app/page.tsx`. Next.js compiles its JSX with the automatic runtime.
+        esbuild: { jsx: 'automatic' },
         plugins: [tsconfigPaths()],
         resolve: {
           alias: {

@@ -3,6 +3,8 @@ import { Resolver } from 'node:dns/promises';
 import net from 'node:net';
 import tls from 'node:tls';
 
+import { reportMissingCommit } from 'utils/server/reportMissingCommit';
+
 import {
   type DnsLookup,
   pinLookup,
@@ -12,6 +14,9 @@ import {
 } from './safeFetchFeed';
 
 vi.mock('@sentry/nextjs', () => ({ captureMessage: vi.fn() }));
+vi.mock('utils/server/reportMissingCommit', () => ({
+  reportMissingCommit: vi.fn(),
+}));
 
 const MEBIBYTE = 1024 * 1024;
 const FEED_URL = 'https://example.com/feed.xml';
@@ -129,6 +134,7 @@ describe('safeFetchFeed', () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
     vi.mocked(captureMessage).mockClear();
+    vi.mocked(reportMissingCommit).mockClear();
   });
 
   it('should return the body text of a public 200 answer', async () => {
@@ -160,52 +166,12 @@ describe('safeFetchFeed', () => {
     );
   });
 
-  // The guard reports the warning one time for each module instance, so each
-  // case imports a fresh module.
-  describe('a deploy with no commit', () => {
-    async function fetchTwiceWithFreshModule() {
-      vi.resetModules();
+  it('should check the deploy for a missing commit', async () => {
+    const { fetchFn } = createFakeFetch([{ body: '', status: 200 }]);
 
-      const sentry = await import('@sentry/nextjs');
-      const freshModule = await import('./safeFetchFeed');
+    await safeFetchFeed(FEED_URL, { dnsLookup: publicDnsLookup, fetchFn });
 
-      for (let i = 0; i < 2; i += 1) {
-        await freshModule.safeFetchFeed(FEED_URL, {
-          dnsLookup: publicDnsLookup,
-          fetchFn: createFakeFetch([{ body: '', status: 200 }]).fetchFn,
-        });
-      }
-
-      return vi
-        .mocked(sentry.captureMessage)
-        .mock.calls.filter(
-          ([message]) => message === 'user_agent_commit_missing',
-        );
-    }
-
-    afterEach(() => {
-      vi.unstubAllEnvs();
-    });
-
-    it('should report a missing commit one time on a production deploy', async () => {
-      vi.stubEnv('VERCEL_ENV', 'production');
-
-      expect(await fetchTwiceWithFreshModule()).toEqual([
-        ['user_agent_commit_missing', { level: 'warning' }],
-      ]);
-    });
-
-    it('should report nothing on a local run with VERCEL_ENV set to development', async () => {
-      vi.stubEnv('VERCEL_ENV', 'development');
-
-      expect(await fetchTwiceWithFreshModule()).toEqual([]);
-    });
-
-    it('should report nothing when VERCEL_ENV is not set', async () => {
-      vi.stubEnv('VERCEL_ENV', undefined);
-
-      expect(await fetchTwiceWithFreshModule()).toEqual([]);
-    });
+    expect(reportMissingCommit).toHaveBeenCalledOnce();
   });
 
   describe('blocked addresses', () => {
