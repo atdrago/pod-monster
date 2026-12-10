@@ -62,8 +62,14 @@ export const Media = function MediaRef({
   videoRef,
   ...props
 }: MediaProps) {
-  const [elementDuration, setElementDuration] = useState(0);
-  const shownDuration = elementDuration === 0 ? duration : elementDuration;
+  // The `<audio>` keeps its element across a change of `src` (KTD14). Thus, a
+  // duration counts only for the source that the element loaded when it
+  // reported the duration.
+  const [elementDuration, setElementDuration] = useState({ seconds: 0, src });
+  const shownDuration =
+    elementDuration.src === src && elementDuration.seconds !== 0
+      ? elementDuration.seconds
+      : duration;
   const id = useId();
 
   const handleTimeUpdate: ReactEventHandler<HTMLMediaElement> = (event) => {
@@ -89,7 +95,7 @@ export const Media = function MediaRef({
       event.currentTarget.duration &&
       event.currentTarget.duration !== Infinity
     ) {
-      setElementDuration(event.currentTarget.duration);
+      setElementDuration({ seconds: event.currentTarget.duration, src });
     }
 
     onLoadedMetadata(event);
@@ -114,7 +120,7 @@ export const Media = function MediaRef({
       event.currentTarget.duration &&
       event.currentTarget.duration !== Infinity
     ) {
-      setElementDuration(event.currentTarget.duration);
+      setElementDuration({ seconds: event.currentTarget.duration, src });
     }
 
     onLoadedData(event);
@@ -146,13 +152,16 @@ export const Media = function MediaRef({
 
     if (nextDuration) {
       // Sometimes it's NaN...
-      setElementDuration(
-        isNaN(nextDuration) || nextDuration === Infinity ? 0 : nextDuration,
-      );
+      setElementDuration({
+        seconds:
+          isNaN(nextDuration) || nextDuration === Infinity ? 0 : nextDuration,
+        src,
+      });
     }
   }, [
     audioRef,
     audioRef.current?.duration,
+    src,
     videoRef,
     videoRef.current?.duration,
   ]);

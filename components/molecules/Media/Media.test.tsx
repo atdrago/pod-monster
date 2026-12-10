@@ -269,6 +269,39 @@ describe('Media', () => {
         `${DURATION_IN_SECONDS}`,
       );
     });
+
+    // An advance whose `play()` fails changes the source and loads no file.
+    describe('after a change of the source before the element loads the new file', () => {
+      async function changeSourceWithNoLoad(duration: number) {
+        const { container, rerender } = await renderMedia();
+        const audioElement = container.querySelector('audio')!;
+
+        audioElement.preload = 'none';
+        rerender(
+          <MediaTree
+            duration={duration}
+            src={createSilentWavDataUrl(DURATION_IN_SECONDS + 1)}
+          />,
+        );
+        await waitForQuietTime();
+
+        expect(audioElement.readyState).toBe(HTMLMediaElement.HAVE_NOTHING);
+      }
+
+      it('should show no duration of the last file when the prop is 0', async () => {
+        await changeSourceWithNoLoad(0);
+
+        expect(screen.getAllByText('...')).toHaveLength(2);
+        expect(screen.getByRole('slider')).toHaveAttribute('max', '0');
+      });
+
+      it('should show the duration of the prop', async () => {
+        await changeSourceWithNoLoad(DURATION_IN_SECONDS + 4);
+
+        expect(screen.getByText('00:00:07')).toBeVisible();
+        expect(screen.getByRole('slider')).toHaveAttribute('max', '7');
+      });
+    });
   });
 
   describe('onStartTimeChange', () => {
