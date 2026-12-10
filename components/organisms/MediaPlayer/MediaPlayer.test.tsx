@@ -9,7 +9,7 @@ import {
 import { LazyMotion, MotionGlobalConfig, domAnimation } from 'framer-motion';
 import { usePathname } from 'next/navigation';
 import type { PropsWithChildren } from 'react';
-import { commands, page } from 'vitest/browser';
+import { commands, page, userEvent } from 'vitest/browser';
 
 import { MediaProvider, useMediaContext } from 'contexts/MediaContext';
 import { SettingsProvider, useSettingsContext } from 'contexts/SettingsContext';
@@ -151,12 +151,16 @@ function createSilentWavUrl(durationInSeconds: number) {
  * requests before Play uses this URL.
  */
 function createSilentWavDataUrl(durationInSeconds: number) {
+  return `data:audio/wav;base64,${createSilentWavBase64(durationInSeconds)}`;
+}
+
+function createSilentWavBase64(durationInSeconds: number) {
   const binary = Array.from(
     new Uint8Array(createSilentWavBuffer(durationInSeconds)),
     (byte) => String.fromCharCode(byte),
   ).join('');
 
-  return `data:audio/wav;base64,${btoa(binary)}`;
+  return btoa(binary);
 }
 
 const START_FEED_URL = 'https://example.com/feed.xml';
@@ -1421,6 +1425,40 @@ describe('MediaPlayer', () => {
       expect(audioElement).toHaveAttribute('preload', 'none');
       expect(audioElement.readyState).toBe(HTMLMediaElement.HAVE_NOTHING);
       expect(playStub.play).not.toHaveBeenCalled();
+    });
+
+    it('should send no request for the file before Play, also after a drag of the progress bar, and one request at Play', async () => {
+      const enclosureUrl = 'https://enclosure.test/restored-episode.wav';
+
+      // The native `play()` starts the load, and a real click allows it.
+      playStub.play.mockRestore();
+      await commands.routeFile(
+        enclosureUrl,
+        createSilentWavBase64(RESTORED_DURATION_IN_SECONDS),
+        'audio/wav',
+      );
+
+      try {
+        await seedSavedEpisode({ playerFields: { src: enclosureUrl } });
+        await renderRestoredPlayer();
+        await screen.findByText('00:00:10');
+        fireEvent.change(screen.getByRole('slider'), {
+          target: { value: '20' },
+        });
+        await waitForDebounce();
+
+        expect(await commands.countFileRequests(enclosureUrl)).toBe(0);
+
+        await userEvent.click(screen.getByLabelText('Play podcast'));
+
+        const audioElement = await waitForLoadedFile(enclosureUrl);
+
+        expect(audioElement.currentTime).toBeCloseTo(20, 0);
+        expect(await commands.countFileRequests(enclosureUrl)).toBe(1);
+      } finally {
+        document.querySelector('audio')?.pause();
+        await commands.unrouteFile(enclosureUrl);
+      }
     });
 
     it('should show the saved position and the remaining time before the file loads', async () => {
