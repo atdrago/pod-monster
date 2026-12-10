@@ -1090,11 +1090,13 @@ export const MediaProvider: FunctionComponent<PropsWithChildren<unknown>> = ({
    * to `setCurrentTime()`)
    * */
   useEffect(() => {
-    if (audioRef.current) {
+    // A drag of the range moves the element before it sets this time. A second
+    // write of the same time starts a second seek.
+    if (audioRef.current && audioRef.current.currentTime !== currentTime) {
       audioRef.current.currentTime = currentTime;
     }
 
-    if (videoRef.current) {
+    if (videoRef.current && videoRef.current.currentTime !== currentTime) {
       videoRef.current.currentTime = currentTime;
     }
 
