@@ -108,10 +108,10 @@ async function renderMediaPlayerWithEpisode(
 }
 
 /**
- * Returns the URL of a silent 8-bit mono WAV file. With this file, the player
- * shows a duration and the feed title, and not the title of a load error.
+ * Returns a silent 8-bit mono WAV file. With this file, the player shows a
+ * duration and the feed title, and not the title of a load error.
  */
-function createSilentWavUrl(durationInSeconds: number) {
+function createSilentWavBuffer(durationInSeconds: number) {
   const sampleRate = 8000;
   const dataSize = sampleRate * durationInSeconds;
   const view = new DataView(new ArrayBuffer(44 + dataSize));
@@ -136,7 +136,27 @@ function createSilentWavUrl(durationInSeconds: number) {
   writeText(36, 'data');
   view.setUint32(40, dataSize, true);
 
-  return URL.createObjectURL(new Blob([view.buffer], { type: 'audio/wav' }));
+  return view.buffer;
+}
+
+function createSilentWavUrl(durationInSeconds: number) {
+  return URL.createObjectURL(
+    new Blob([createSilentWavBuffer(durationInSeconds)], { type: 'audio/wav' }),
+  );
+}
+
+/**
+ * Chromium loads a `blob:` URL also with `preload="none"`, but it loads a
+ * `data:` URL only at Play, as it does an `https:` URL. Thus, a test of the
+ * requests before Play uses this URL.
+ */
+function createSilentWavDataUrl(durationInSeconds: number) {
+  const binary = Array.from(
+    new Uint8Array(createSilentWavBuffer(durationInSeconds)),
+    (byte) => String.fromCharCode(byte),
+  ).join('');
+
+  return `data:audio/wav;base64,${btoa(binary)}`;
 }
 
 const START_FEED_URL = 'https://example.com/feed.xml';
@@ -150,12 +170,19 @@ interface PendingPlay {
 /**
  * Replaces `play()` of each media element. The file does not really start in
  * the test browser, so each call stays pending until the test settles it.
+ *
+ * A real `play()` loads the file of an element with `preload="none"`. The stub
+ * sets `preload` to `auto`, and Chromium then starts the load with no
+ * `emptied` event and no `loadstart` event. The stub does not call `load()`,
+ * because some tests count those calls.
  */
 function stubMediaElementPlay() {
   const pendingPlays: Array<PendingPlay> = [];
   const play = vi
     .spyOn(HTMLMediaElement.prototype, 'play')
     .mockImplementation(function (this: HTMLMediaElement) {
+      this.preload = 'auto';
+
       return new Promise<void>((resolve, reject) => {
         pendingPlays.push({ element: this, reject, resolve });
       });
@@ -386,6 +413,9 @@ async function renderMediaPlayerFrame({
     media.setEpisodeIdentity(EPISODE_IDENTITY);
     media.setEpisodeTitle(EPISODE_TITLE);
     media.setSrc(createSilentWavUrl(SILENT_AUDIO_DURATION_IN_SECONDS));
+    // The player loads no file before Play. As after a restore, the duration
+    // of the context gives the time labels and the range their values.
+    media.setDuration(SILENT_AUDIO_DURATION_IN_SECONDS);
     media.setSize(size);
     media.setMediumKind(mediumKind);
 
@@ -1277,6 +1307,234 @@ describe('MediaPlayer', () => {
       expect(result.current.src).toBeNull();
       expect(result.current.isStartInFlight).toBe(false);
       expect(playStub.play).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('restore of a saved episode', () => {
+    const RESTORED_DURATION_IN_SECONDS = 60;
+    const SAVED_POSITION = { currentTime: 10, duration: 60 };
+    let playStub: ReturnType<typeof stubMediaElementPlay>;
+
+    beforeEach(() => {
+      playStub = stubMediaElementPlay();
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    /**
+     * Saves the position of the episode and the player record, as an earlier
+     * visit does. The fields replace the fields of the player record.
+     */
+    async function seedSavedEpisode({
+      episodeSettingsItem = SAVED_POSITION,
+      playerFields = {},
+    }: {
+      episodeSettingsItem?: Parameters<
+        ReturnType<typeof useSettingsContext>['setEpisodeSettingsItem']
+      >[1];
+      playerFields?: object;
+    } = {}) {
+      const enclosureUrl = createSilentWavDataUrl(RESTORED_DURATION_IN_SECONDS);
+      const seeded = renderHook(() => useSettingsContext(), {
+        wrapper: SettingsProvider,
+      });
+
+      await waitFor(() =>
+        expect(seeded.result.current.isDoneHydratingFromIdb).toBe(true),
+      );
+      await act(() =>
+        seeded.result.current.setEpisodeSettingsItem(
+          { episodeIdentity: EPISODE_IDENTITY, feedUrl: FEED_URL },
+          episodeSettingsItem,
+        ),
+      );
+      await act(() =>
+        seeded.result.current.setMediaPlayerSettings({
+          chaptersUrl: null,
+          episodeIdentity: EPISODE_IDENTITY,
+          episodeImage: null,
+          episodeImageDimensions: null,
+          episodeTitle: EPISODE_TITLE,
+          feedImage: null,
+          feedTitle: FEED_TITLE,
+          feedUrl: FEED_URL,
+          isMuted: false,
+          isTranscriptVisibleAsSubtitle: true,
+          playbackRate: 1,
+          size: 1,
+          src: enclosureUrl,
+          srcType: 'audio/wav',
+          volume: 1,
+          ...playerFields,
+        }),
+      );
+      seeded.unmount();
+
+      return enclosureUrl;
+    }
+
+    async function renderRestoredPlayer() {
+      vi.mocked(usePathname).mockReturnValue('/');
+
+      const rendered = renderHook(
+        () => ({ media: useMediaContext(), settings: useSettingsContext() }),
+        { wrapper: Providers },
+      );
+
+      await waitFor(() =>
+        expect(rendered.result.current.settings.isDoneHydratingFromIdb).toBe(
+          true,
+        ),
+      );
+
+      return rendered;
+    }
+
+    function pressPlay() {
+      act(() => {
+        fireEvent.click(screen.getByLabelText('Play podcast'));
+      });
+    }
+
+    /**
+     * Waits for the metadata, and then for the handlers of the load. Chromium
+     * seeks to the default start position before `loadedmetadata`, and the
+     * handler of that event can seek again.
+     */
+    async function waitForLoadedFile(enclosureUrl: string) {
+      const audioElement = await waitForMetadata(enclosureUrl);
+
+      await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+      return audioElement;
+    }
+
+    it('should request no part of the file before Play', async () => {
+      await seedSavedEpisode();
+      await renderRestoredPlayer();
+      await waitForDebounce();
+
+      const audioElement = getAudioElement();
+
+      expect(audioElement).toHaveAttribute('preload', 'none');
+      expect(audioElement.readyState).toBe(HTMLMediaElement.HAVE_NOTHING);
+      expect(playStub.play).not.toHaveBeenCalled();
+    });
+
+    it('should show the saved position and the remaining time before the file loads', async () => {
+      await seedSavedEpisode();
+      await renderRestoredPlayer();
+
+      expect(await screen.findByText('00:00:10')).toBeInTheDocument();
+      expect(screen.getByText('00:00:50')).toBeInTheDocument();
+      expect(screen.getByRole('slider')).toHaveAttribute(
+        'max',
+        `${RESTORED_DURATION_IN_SECONDS}`,
+      );
+      expect(getAudioElement().readyState).toBe(HTMLMediaElement.HAVE_NOTHING);
+    });
+
+    it('should show "..." for an episode with no saved duration until Play', async () => {
+      await seedSavedEpisode({ episodeSettingsItem: { currentTime: 10 } });
+      await renderRestoredPlayer();
+      await waitForDebounce();
+
+      expect(screen.getAllByText('...')).toHaveLength(2);
+
+      pressPlay();
+
+      expect(await screen.findByText('00:00:50')).toBeInTheDocument();
+      expect(screen.getByText('00:00:10')).toBeInTheDocument();
+    });
+
+    it('should restore a paused player after a reload during playback', async () => {
+      // A record of an older build holds the play state.
+      await seedSavedEpisode({ playerFields: { isPaused: false } });
+
+      const { result } = await renderRestoredPlayer();
+      const playButton = await screen.findByLabelText('Play podcast');
+
+      await waitForDebounce();
+
+      expect(result.current.media.isPaused).toBe(true);
+      expect(result.current.media.isLoadingAtCurrentTime).toBe(false);
+      expect(screen.getByLabelText('Play podcast')).toBe(playButton);
+      expect(playButton.querySelector('.animate-spin')).toBeNull();
+      expect(playStub.play).not.toHaveBeenCalled();
+    });
+
+    it('should start at the time of a drag of the progress bar before the file loads', async () => {
+      const enclosureUrl = await seedSavedEpisode();
+      const { result } = await renderRestoredPlayer();
+
+      await screen.findByText('00:00:10');
+      fireEvent.change(screen.getByRole('slider'), {
+        target: { value: '20' },
+      });
+
+      expect(screen.getByText('00:00:20')).toBeInTheDocument();
+      expect(screen.getByText('00:00:40')).toBeInTheDocument();
+
+      pressPlay();
+
+      const audioElement = await waitForLoadedFile(enclosureUrl);
+
+      expect(audioElement.currentTime).toBe(20);
+      expect(result.current.media.mediaPlayerCurrentTime).toBe(20);
+    });
+
+    it('should start at the time of a press on the skip button before the file loads', async () => {
+      const enclosureUrl = await seedSavedEpisode();
+      const { result } = await renderRestoredPlayer();
+
+      await screen.findByText('00:00:10');
+      fireEvent.click(screen.getByLabelText('Skip 30 seconds'));
+
+      expect(await screen.findByText('00:00:40')).toBeInTheDocument();
+
+      pressPlay();
+
+      const audioElement = await waitForLoadedFile(enclosureUrl);
+
+      expect(audioElement.currentTime).toBe(40);
+      expect(result.current.media.mediaPlayerCurrentTime).toBe(40);
+    });
+
+    it('should start at the time of a chapter or a transcript line that the visitor picks before the file loads', async () => {
+      const enclosureUrl = await seedSavedEpisode();
+      const { result } = await renderRestoredPlayer();
+
+      await screen.findByText('00:00:10');
+      // The episode page calls `setCurrentTime` for a chapter and for a
+      // transcript line.
+      act(() => result.current.media.setCurrentTime(25));
+
+      expect(await screen.findByText('00:00:25')).toBeInTheDocument();
+
+      pressPlay();
+
+      const audioElement = await waitForLoadedFile(enclosureUrl);
+
+      expect(audioElement.currentTime).toBe(25);
+      expect(result.current.media.mediaPlayerCurrentTime).toBe(25);
+    });
+
+    it('should change no saved position and no saved duration at a restore', async () => {
+      await seedSavedEpisode();
+
+      const { result } = await renderRestoredPlayer();
+
+      await screen.findByText('00:00:10');
+      await waitForDebounce();
+
+      expect(
+        result.current.settings.getEpisodeSettingsItem({
+          episodeIdentity: EPISODE_IDENTITY,
+          feedUrl: FEED_URL,
+        }),
+      ).toEqual(SAVED_POSITION);
     });
   });
 

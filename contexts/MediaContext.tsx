@@ -436,24 +436,33 @@ export const MediaProvider: FunctionComponent<PropsWithChildren<unknown>> = ({
 
   /**
    * Hydrate the state one time, in the first render after the settings
-   * hydrate. The saved position of the episode is the one source of its time.
-   * An episode that the visitor chose before this render stays in the player.
+   * hydrate. The saved position of the episode is the one source of its time
+   * and its duration. An episode that the visitor chose before this render
+   * stays in the player.
+   *
+   * The player stays paused, also when the last visit ended during playback
+   * (KTD7). The file loads only at Play, so a restore as playing shows a load
+   * with no end. A record of an older build can hold `isPaused`, and the
+   * hydration ignores it.
    */
   if (isDoneHydratingFromIdb && !isMediaStateHydrated) {
     setIsMediaStateHydrated(true);
 
     if (hydratedMediaPlayerSettings !== undefined && src === null) {
-      const hydratedCurrentTime =
-        getEpisodeSettingsItem({
-          episodeIdentity: hydratedMediaPlayerSettings.episodeIdentity,
-          feedUrl: hydratedMediaPlayerSettings.feedUrl,
-        })?.currentTime ?? 0;
+      const hydratedEpisodeSettings = getEpisodeSettingsItem({
+        episodeIdentity: hydratedMediaPlayerSettings.episodeIdentity,
+        feedUrl: hydratedMediaPlayerSettings.feedUrl,
+      });
+      const hydratedCurrentTime = hydratedEpisodeSettings?.currentTime ?? 0;
       const hydratedMediumKind =
         hydratedMediaPlayerSettings.mediumKind ??
         mediaContextDefaults.mediumKind;
 
       setChaptersUrl(hydratedMediaPlayerSettings.chaptersUrl);
       setCurrentTime(hydratedCurrentTime);
+      setDuration(
+        hydratedEpisodeSettings?.duration ?? mediaContextDefaults.duration,
+      );
       setEpisodeIdentity(hydratedMediaPlayerSettings.episodeIdentity);
       setEpisodeImage(hydratedMediaPlayerSettings.episodeImage);
       setEpisodeImageDimensions(
@@ -465,7 +474,6 @@ export const MediaProvider: FunctionComponent<PropsWithChildren<unknown>> = ({
       setFeedTitle(hydratedMediaPlayerSettings.feedTitle);
       setFeedUrl(hydratedMediaPlayerSettings.feedUrl);
       setIsMuted(hydratedMediaPlayerSettings.isMuted);
-      setIsPaused(hydratedMediaPlayerSettings.isPaused);
       setIsTranscriptVisibleAsSubtitle(
         hydratedMediaPlayerSettings.isTranscriptVisibleAsSubtitle,
       );
@@ -958,7 +966,6 @@ export const MediaProvider: FunctionComponent<PropsWithChildren<unknown>> = ({
       feedTitle,
       feedUrl,
       isMuted,
-      isPaused,
       isTranscriptVisibleAsSubtitle,
       mediumKind,
       playbackRate,
@@ -980,7 +987,6 @@ export const MediaProvider: FunctionComponent<PropsWithChildren<unknown>> = ({
     feedUrl,
     isMediaStateHydrated,
     isMuted,
-    isPaused,
     isTranscriptVisibleAsSubtitle,
     mediumKind,
     playOrder,

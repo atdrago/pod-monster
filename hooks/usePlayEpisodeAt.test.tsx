@@ -84,7 +84,6 @@ async function seedSettings({
         feedTitle: EPISODE.feedTitle,
         feedUrl: EPISODE.feedUrl,
         isMuted: false,
-        isPaused: true,
         isTranscriptVisibleAsSubtitle: true,
         playbackRate: 1,
         size: 1,

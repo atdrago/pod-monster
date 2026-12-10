@@ -45,7 +45,6 @@ type MediaPlayerSettings = {
   feedTitle: string | null;
   feedUrl: string | null;
   isMuted: boolean;
-  isPaused: boolean;
   isTranscriptVisibleAsSubtitle: boolean;
   /**
    * The medium kind of the show of the episode (KTD16). A record from an

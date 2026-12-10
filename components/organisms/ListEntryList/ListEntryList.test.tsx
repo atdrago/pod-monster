@@ -388,7 +388,6 @@ async function seedSavedListOrder() {
       feedTitle: 'Example Show',
       feedUrl: 'https://example.com/feed.xml',
       isMuted: false,
-      isPaused: true,
       isTranscriptVisibleAsSubtitle: true,
       mediumKind: 'standard',
       playOrder: {
