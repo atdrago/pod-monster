@@ -10,6 +10,7 @@ import {
   podcastsByFeedUrl,
 } from '@atdrago/podcast-index';
 import { getPodcastIndexConfig } from 'utils/getPodcastIndexConfig';
+import { reportMissingCommit } from 'utils/server/reportMissingCommit';
 
 type PodcastIndexEndpoint =
   | 'episodes/byfeedid'
@@ -47,6 +48,8 @@ export function createPodcastIndexConfig(): PodcastIndexConfig | undefined {
   }
 
   const [authTime, authToken] = getAuthValues(apiKey, apiSecret);
+
+  reportMissingCommit();
 
   return getPodcastIndexConfig(authTime, authToken);
 }

@@ -7,14 +7,16 @@ const withBundleAnalyzer = bundleAnalyzer({
 });
 
 const nextConfig = {
-  // A page sends its full URL as the `Referer` of each request, and a log
-  // drain records that header. The path of a `/feeds/` page can hold the token
-  // of a private feed. A client navigation keeps the policy of the first
-  // document, so the rule covers every path.
+  // A stats service names a web player by the `Referer` of each request for
+  // an episode file. `strict-origin` sends only the origin, and never a path,
+  // also on a same-origin request. A log drain records that header, and the
+  // path of a `/feeds/` page can hold the token of a private feed. A client
+  // navigation keeps the policy of the first document, so the rule covers
+  // every path.
   async headers() {
     return [
       {
-        headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
+        headers: [{ key: 'Referrer-Policy', value: 'strict-origin' }],
         source: '/:path*',
       },
     ];

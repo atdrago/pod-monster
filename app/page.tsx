@@ -5,6 +5,7 @@ import { getAuthValues, searchByTerm } from '@atdrago/podcast-index';
 import { createMetadata } from 'utils/createMetadata';
 import { getPodcastIndexConfig } from 'utils/getPodcastIndexConfig';
 import { getQueryClient } from 'utils/getQueryClient';
+import { reportMissingCommit } from 'utils/server/reportMissingCommit';
 
 import { HomePage } from './HomePage';
 
@@ -35,6 +36,7 @@ export default async function Page(props: PageProps) {
     typeof searchParams?.term === 'string' ? searchParams.term : null;
 
   if (searchTerm) {
+    reportMissingCommit();
     queryClient.prefetchQuery({
       queryFn: async () =>
         await searchByTerm(

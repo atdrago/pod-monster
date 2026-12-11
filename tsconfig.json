@@ -2,6 +2,7 @@
   "compilerOptions": {
     "baseUrl": "./",
     "allowJs": true,
+    "allowImportingTsExtensions": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "isolatedModules": true,

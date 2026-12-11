@@ -110,6 +110,7 @@ export const MediaPlayer: FunctionComponent<MediaPlayerProps> = ({
     currentChapter,
     currentTime,
     didError,
+    duration,
     episodeIdentity,
     episodeImage,
     episodeImageDimensions,
@@ -136,6 +137,7 @@ export const MediaPlayer: FunctionComponent<MediaPlayerProps> = ({
     resetMediaContext,
     seekBackward,
     seekForward,
+    setCurrentTime,
     setDuration,
     setIsMuted,
     setIsPaused,
@@ -438,6 +440,7 @@ export const MediaPlayer: FunctionComponent<MediaPlayerProps> = ({
             <Media
               audioRef={audioRef}
               currentTime={mediaPlayerCurrentTime}
+              duration={duration}
               isTitleVisible={!!feedTitle}
               isVideoVisible={size === 2}
               onCurrentTimeChange={handleCurrentTimeChange}
@@ -449,6 +452,7 @@ export const MediaPlayer: FunctionComponent<MediaPlayerProps> = ({
               onPause={() => setIsPaused(true)}
               onPlay={() => setIsPaused(false)}
               onPlaying={handlePlaying}
+              onStartTimeChange={setCurrentTime}
               onVolumeChange={(event) => setVolume(event.currentTarget.volume)}
               onProgress={(event) => {
                 setProgressEventBufferedTuples(

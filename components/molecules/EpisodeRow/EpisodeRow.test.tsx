@@ -216,10 +216,18 @@ async function renderWithPlayer(
   return { ...rendered, getPlayer };
 }
 
+/**
+ * A real `play()` loads the file of an element with `preload="none"`. The stub
+ * sets `preload` to `auto`, which starts the load with no call of `load()`.
+ */
 function stubPlay() {
   return vi
     .spyOn(HTMLMediaElement.prototype, 'play')
-    .mockResolvedValue(undefined);
+    .mockImplementation(function (this: HTMLMediaElement) {
+      this.preload = 'auto';
+
+      return Promise.resolve();
+    });
 }
 
 /** Each `play()` stays pending, so the start stays in flight. */

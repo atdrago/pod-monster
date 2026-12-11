@@ -7,6 +7,8 @@ import { BlockList, isIP } from 'node:net';
 import { Agent, fetch as undiciFetch } from 'undici';
 
 import { raceAgainstDeadline } from 'utils/server/raceAgainstDeadline';
+import { reportMissingCommit } from 'utils/server/reportMissingCommit';
+import { USER_AGENT } from 'utils/userAgent';
 
 export type SafeFetchFailureReason =
   | 'blocked'
@@ -121,7 +123,6 @@ const XML_DECLARATION_PATTERN =
   /^\s*<\?xml\s[^>]*?\bencoding\s*=\s*["']([^"']{1,40})["']/;
 const XML_DECLARATION_MAX_BYTES = 1024;
 const LOOPBACK_NAME_PATTERN = /(^|\.)localhost\.?$/;
-const USER_AGENT = 'pod.monster (+https://pod.monster)';
 const FEED_ACCEPT =
   'application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.5';
 const TRANSIENT_DNS_CODES = new Set([
@@ -373,6 +374,8 @@ async function safeFetch({
   seams,
   url,
 }: SafeFetchRequest): Promise<SafeFetchBytesResult> {
+  reportMissingCommit();
+
   if (url.length > MAX_URL_LENGTH) {
     return createFailure('safe_fetch_blocked', 'blocked');
   }

@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { LazyMotion, domAnimation } from 'framer-motion';
 import { type ComponentProps, useState } from 'react';
 import { commands } from 'vitest/browser';
@@ -94,12 +100,25 @@ function MediaTree(props: Partial<MediaWithContextRefsProps>) {
   );
 }
 
+/**
+ * The element loads no file before Play. A real `play()` starts the load, and
+ * `preload="auto"` starts it with no play.
+ */
+function startLoad(container: HTMLElement) {
+  container.querySelector('audio')!.preload = 'auto';
+}
+
 async function renderMedia(props: Partial<MediaWithContextRefsProps> = {}) {
   const rendered = render(<MediaTree {...props} />);
 
+  startLoad(rendered.container);
   await waitFor(() => expect(screen.queryAllByText('...')).toHaveLength(0));
 
   return rendered;
+}
+
+function waitForQuietTime() {
+  return act(() => new Promise((resolve) => setTimeout(resolve, 200)));
 }
 
 // The title text sits in an inner span, so the title label is the heading.
@@ -199,6 +218,101 @@ describe('Media', () => {
       audioElement.load();
 
       expect(audioElement.playbackRate).toBe(1.5);
+    });
+  });
+
+  describe('preload', () => {
+    it('should request no part of the audio file before play', async () => {
+      const { container } = render(<MediaTree />);
+      const audioElement = container.querySelector('audio')!;
+
+      await waitForQuietTime();
+
+      expect(audioElement).toHaveAttribute('preload', 'none');
+      expect(audioElement.readyState).toBe(HTMLMediaElement.HAVE_NOTHING);
+      expect(screen.getAllByText('...')).toHaveLength(2);
+    });
+
+    it('should request no part of the video file before play', async () => {
+      const { container } = render(<MediaTree srcType="video/mp4" />);
+
+      expect(container.querySelector('video')).toHaveAttribute(
+        'preload',
+        'none',
+      );
+    });
+  });
+
+  describe('duration', () => {
+    it('should show the duration of the prop before the element loads its file', async () => {
+      const { container } = render(
+        <MediaTree currentTime={1} duration={DURATION_IN_SECONDS} />,
+      );
+
+      expect(screen.getByText('00:00:01')).toBeVisible();
+      expect(screen.getByText('00:00:02')).toBeVisible();
+      expect(screen.getByRole('slider')).toHaveAttribute(
+        'max',
+        `${DURATION_IN_SECONDS}`,
+      );
+      expect(container.querySelector('audio')!.readyState).toBe(
+        HTMLMediaElement.HAVE_NOTHING,
+      );
+    });
+
+    it('should show the duration of the element after it loads its file', async () => {
+      await renderMedia({ duration: DURATION_IN_SECONDS + 10 });
+
+      expect(await screen.findByText('00:00:03')).toBeVisible();
+      expect(screen.getByRole('slider')).toHaveAttribute(
+        'max',
+        `${DURATION_IN_SECONDS}`,
+      );
+    });
+
+    // An advance whose `play()` fails changes the source and loads no file.
+    describe('after a change of the source before the element loads the new file', () => {
+      async function changeSourceWithNoLoad(duration: number) {
+        const { container, rerender } = await renderMedia();
+        const audioElement = container.querySelector('audio')!;
+
+        audioElement.preload = 'none';
+        rerender(
+          <MediaTree
+            duration={duration}
+            src={createSilentWavDataUrl(DURATION_IN_SECONDS + 1)}
+          />,
+        );
+        await waitForQuietTime();
+
+        expect(audioElement.readyState).toBe(HTMLMediaElement.HAVE_NOTHING);
+      }
+
+      it('should show no duration of the last file when the prop is 0', async () => {
+        await changeSourceWithNoLoad(0);
+
+        expect(screen.getAllByText('...')).toHaveLength(2);
+        expect(screen.getByRole('slider')).toHaveAttribute('max', '0');
+      });
+
+      it('should show the duration of the prop', async () => {
+        await changeSourceWithNoLoad(DURATION_IN_SECONDS + 4);
+
+        expect(screen.getByText('00:00:07')).toBeVisible();
+        expect(screen.getByRole('slider')).toHaveAttribute('max', '7');
+      });
+    });
+  });
+
+  describe('onStartTimeChange', () => {
+    it('should set the start time and the time of the element at a change of the range', async () => {
+      const onStartTimeChange = vi.fn();
+      const { container } = await renderMedia({ onStartTimeChange });
+
+      fireEvent.change(screen.getByRole('slider'), { target: { value: '2' } });
+
+      expect(onStartTimeChange).toHaveBeenCalledWith(2);
+      expect(container.querySelector('audio')!.currentTime).toBe(2);
     });
   });
 

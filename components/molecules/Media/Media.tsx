@@ -17,9 +17,22 @@ type MediaProps = JSX.IntrinsicElements['audio'] &
   Pick<JSX.IntrinsicElements['video'], 'poster'> & {
     audioRef: RefObject<HTMLAudioElement | null>;
     currentTime?: number;
+    /**
+     * The duration, in seconds, that the time labels and the range use until
+     * the element reports the duration of its file. With 0, the labels show
+     * "...".
+     */
+    duration?: number;
     isTitleVisible?: boolean;
     isVideoVisible?: boolean;
     onCurrentTimeChange?: (currentTime: number) => void;
+    /**
+     * The range calls this function at each change. At the load of the
+     * metadata, `Media` sets the time of the element to `startTime`. Thus, the
+     * owner of `startTime` must set it, or the load after Play cancels a drag
+     * that came before the load (KTD8).
+     */
+    onStartTimeChange?: (startTime: number) => void;
     playbackRate?: PlaybackRate;
     srcType?: string;
     src: string | null;
@@ -32,11 +45,13 @@ export const Media = function MediaRef({
   audioRef,
   className,
   currentTime = 0,
+  duration = 0,
   isTitleVisible = true,
   isVideoVisible = true,
   onCurrentTimeChange = () => ({}),
   onLoadedData = () => ({}),
   onLoadedMetadata = () => ({}),
+  onStartTimeChange = () => ({}),
   playbackRate = 1,
   poster,
   ref: _ref,
@@ -47,7 +62,14 @@ export const Media = function MediaRef({
   videoRef,
   ...props
 }: MediaProps) {
-  const [duration, setDuration] = useState(0);
+  // The `<audio>` keeps its element across a change of `src` (KTD14). Thus, a
+  // duration counts only for the source that the element loaded when it
+  // reported the duration.
+  const [elementDuration, setElementDuration] = useState({ seconds: 0, src });
+  const shownDuration =
+    elementDuration.src === src && elementDuration.seconds !== 0
+      ? elementDuration.seconds
+      : duration;
   const id = useId();
 
   const handleTimeUpdate: ReactEventHandler<HTMLMediaElement> = (event) => {
@@ -73,7 +95,7 @@ export const Media = function MediaRef({
       event.currentTarget.duration &&
       event.currentTarget.duration !== Infinity
     ) {
-      setDuration(event.currentTarget.duration);
+      setElementDuration({ seconds: event.currentTarget.duration, src });
     }
 
     onLoadedMetadata(event);
@@ -98,7 +120,7 @@ export const Media = function MediaRef({
       event.currentTarget.duration &&
       event.currentTarget.duration !== Infinity
     ) {
-      setDuration(event.currentTarget.duration);
+      setElementDuration({ seconds: event.currentTarget.duration, src });
     }
 
     onLoadedData(event);
@@ -116,6 +138,7 @@ export const Media = function MediaRef({
     }
 
     onCurrentTimeChange(event.currentTarget.valueAsNumber);
+    onStartTimeChange(event.currentTarget.valueAsNumber);
   };
 
   /**
@@ -129,13 +152,16 @@ export const Media = function MediaRef({
 
     if (nextDuration) {
       // Sometimes it's NaN...
-      setDuration(
-        isNaN(nextDuration) || nextDuration === Infinity ? 0 : nextDuration,
-      );
+      setElementDuration({
+        seconds:
+          isNaN(nextDuration) || nextDuration === Infinity ? 0 : nextDuration,
+        src,
+      });
     }
   }, [
     audioRef,
     audioRef.current?.duration,
+    src,
     videoRef,
     videoRef.current?.duration,
   ]);
@@ -174,6 +200,12 @@ export const Media = function MediaRef({
 
   return (
     <>
+      {/**
+       * Both elements have `preload="none"`, so a visit requests no part of a
+       * file before Play (KD4). An analytics service, for example OP3, counts
+       * a request with no play as a download. Each `play()` loads the file, so
+       * the value needs no condition (KTD6).
+       */}
       {srcType?.includes('video') ? (
         <m.div
           animate={{
@@ -192,7 +224,7 @@ export const Media = function MediaRef({
             onTimeUpdate={handleTimeUpdate}
             playsInline={true}
             poster={poster}
-            preload="metadata"
+            preload="none"
             ref={videoRef}
             width={'100%'}
             {...props}
@@ -211,7 +243,7 @@ export const Media = function MediaRef({
           onLoadedMetadata={handleLoadedMetaData}
           onSeeking={handleTimeUpdate}
           onTimeUpdate={handleTimeUpdate}
-          preload="metadata"
+          preload="none"
           ref={audioRef}
           src={src}
           {...props}
@@ -237,7 +269,7 @@ export const Media = function MediaRef({
             className="text-white tabular-nums mix-blend-difference"
             shouldTrimTextBox={false}
           >
-            {duration === 0 ? '...' : secondsToFormattedTime(currentTime)}
+            {shownDuration === 0 ? '...' : secondsToFormattedTime(currentTime)}
           </Typography>
           {title && isTitleVisible ? (
             <Typography
@@ -258,10 +290,10 @@ export const Media = function MediaRef({
             textAlign="right"
             shouldTrimTextBox={false}
           >
-            {duration === 0
+            {shownDuration === 0
               ? '...'
               : secondsToFormattedTime(
-                  Math.floor(duration) - Math.floor(currentTime),
+                  Math.floor(shownDuration) - Math.floor(currentTime),
                 )}
           </Typography>
         </label>
@@ -270,7 +302,7 @@ export const Media = function MediaRef({
           onChange={handleMediaRangeChange}
           variant="audio"
           min={0}
-          max={duration}
+          max={shownDuration}
           step={1}
           value={currentTime}
         />

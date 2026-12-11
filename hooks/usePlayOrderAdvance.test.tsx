@@ -136,6 +136,11 @@ interface PendingPlay {
 /**
  * Replaces `play()` of each media element. Each call stays pending until the
  * test settles it, and it records the count of `fetch` calls at that time.
+ *
+ * A real `play()` loads the file of an element with `preload="none"`. The stub
+ * sets `preload` to `auto`, and Chromium then starts the load with no
+ * `emptied` event and no `loadstart` event. The stub does not call `load()`,
+ * because some tests count those calls.
  */
 function stubMediaElementPlay() {
   const pendingPlays: Array<PendingPlay> = [];
@@ -144,6 +149,7 @@ function stubMediaElementPlay() {
     .spyOn(HTMLMediaElement.prototype, 'play')
     .mockImplementation(function (this: HTMLMediaElement) {
       fetchCallCountsAtPlay.push(vi.mocked(fetch).mock.calls.length);
+      this.preload = 'auto';
 
       return new Promise<void>((resolve, reject) => {
         pendingPlays.push({ element: this, reject, resolve });

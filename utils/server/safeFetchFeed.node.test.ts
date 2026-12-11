@@ -3,6 +3,8 @@ import { Resolver } from 'node:dns/promises';
 import net from 'node:net';
 import tls from 'node:tls';
 
+import { reportMissingCommit } from 'utils/server/reportMissingCommit';
+
 import {
   type DnsLookup,
   pinLookup,
@@ -12,6 +14,9 @@ import {
 } from './safeFetchFeed';
 
 vi.mock('@sentry/nextjs', () => ({ captureMessage: vi.fn() }));
+vi.mock('utils/server/reportMissingCommit', () => ({
+  reportMissingCommit: vi.fn(),
+}));
 
 const MEBIBYTE = 1024 * 1024;
 const FEED_URL = 'https://example.com/feed.xml';
@@ -129,6 +134,7 @@ describe('safeFetchFeed', () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
     vi.mocked(captureMessage).mockClear();
+    vi.mocked(reportMissingCommit).mockClear();
   });
 
   it('should return the body text of a public 200 answer', async () => {
@@ -156,8 +162,16 @@ describe('safeFetchFeed', () => {
       'user-agent',
     ]);
     expect(calls[0].headers.get('user-agent')).toBe(
-      'pod.monster (+https://pod.monster)',
+      'PodMonsterWebFetcher/dev (+https://pod.monster)',
     );
+  });
+
+  it('should check the deploy for a missing commit', async () => {
+    const { fetchFn } = createFakeFetch([{ body: '', status: 200 }]);
+
+    await safeFetchFeed(FEED_URL, { dnsLookup: publicDnsLookup, fetchFn });
+
+    expect(reportMissingCommit).toHaveBeenCalledOnce();
   });
 
   describe('blocked addresses', () => {

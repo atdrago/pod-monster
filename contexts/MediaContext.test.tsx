@@ -63,7 +63,6 @@ const SAVED_MEDIA_PLAYER_SETTINGS: Parameters<
   feedTitle: 'Example Show',
   feedUrl: FEED_URL,
   isMuted: false,
-  isPaused: true,
   isTranscriptVisibleAsSubtitle: true,
   playbackRate: 1,
   size: 1,
@@ -121,9 +120,15 @@ async function createDatabaseWithVersion5PlayerRecord(version: 5 | 6) {
 
 /**
  * Saves a player record through the settings, as an earlier visit does. The
- * fields replace the fields of `SAVED_MEDIA_PLAYER_SETTINGS`.
+ * fields replace the fields of `SAVED_MEDIA_PLAYER_SETTINGS`. With an episode
+ * settings item, the function also saves the position of the episode.
  */
-async function seedMediaPlayerSettings(fields: object) {
+async function seedMediaPlayerSettings(
+  fields: object,
+  episodeSettingsItem?: Parameters<
+    ReturnType<typeof useSettingsContext>['setEpisodeSettingsItem']
+  >[1],
+) {
   const seeded = renderHook(() => useSettingsContext(), {
     wrapper: SettingsProvider,
   });
@@ -131,6 +136,16 @@ async function seedMediaPlayerSettings(fields: object) {
   await waitFor(() =>
     expect(seeded.result.current.isDoneHydratingFromIdb).toBe(true),
   );
+
+  if (episodeSettingsItem !== undefined) {
+    await act(() =>
+      seeded.result.current.setEpisodeSettingsItem(
+        { episodeIdentity: 'episode-1', feedUrl: FEED_URL },
+        episodeSettingsItem,
+      ),
+    );
+  }
+
   await act(() =>
     seeded.result.current.setMediaPlayerSettings({
       ...SAVED_MEDIA_PLAYER_SETTINGS,
@@ -219,6 +234,56 @@ describe('MediaContext', () => {
       );
       expect(result.current.media.currentTime).toBe(120);
       expect(result.current.media.mediaPlayerCurrentTime).toBe(120);
+    });
+
+    it('should restore the saved duration of the episode', async () => {
+      await seedMediaPlayerSettings({}, { currentTime: 120, duration: 3600 });
+
+      const { result } = await renderHydratedContexts();
+
+      expect(result.current.media.currentTime).toBe(120);
+      expect(result.current.media.mediaPlayerCurrentTime).toBe(120);
+      expect(result.current.media.duration).toBe(3600);
+    });
+
+    it('should restore a duration of 0 for an episode with no saved duration', async () => {
+      await seedMediaPlayerSettings({}, { currentTime: 120 });
+
+      const { result } = await renderHydratedContexts();
+
+      expect(result.current.media.mediaPlayerCurrentTime).toBe(120);
+      expect(result.current.media.duration).toBe(0);
+    });
+
+    it('should restore a paused player from a record that holds `isPaused: false`', async () => {
+      // A record of an older build holds the play state.
+      await seedMediaPlayerSettings({ isPaused: false });
+
+      const { result } = await renderHydratedContexts();
+
+      expect(result.current.media.episodeIdentity).toBe('episode-1');
+      expect(result.current.media.isPaused).toBe(true);
+    });
+
+    it('should save no play state in the player record', async () => {
+      const firstRender = await renderHydratedContexts();
+
+      await act(() =>
+        firstRender.result.current.media.startEpisode({
+          episode: STANDARD_EPISODE,
+        }),
+      );
+      await waitForDebounce();
+      firstRender.unmount();
+
+      const { result } = await renderHydratedContexts();
+
+      expect(result.current.media.episodeIdentity).toBe(
+        STANDARD_EPISODE.identity,
+      );
+      expect(
+        result.current.settings.hydratedMediaPlayerSettings,
+      ).not.toHaveProperty('isPaused');
     });
 
     it('should keep an episode that the visitor chose before hydration ends', async () => {
